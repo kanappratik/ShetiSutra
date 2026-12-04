@@ -1,0 +1,27 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${DB_NAME:shetisutra_auth}
+    username: ${DB_USER:shetisutra}
+    password: ${DB_PASSWORD:shetisutra}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: UTC
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+shetisutra:
+  jwt:
+    secret: ${JWT_SECRET:shetisutra-dev-secret-key-32bytes!}
+    expiration-ms: 86400000

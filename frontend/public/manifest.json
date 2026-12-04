@@ -1,0 +1,16 @@
+{
+  "name": "ShetiSutra - Smart Agriculture Platform",
+  "short_name": "ShetiSutra",
+  "description": "AI crop disease detection, smart advisory, weather, irrigation, marketplace, finance, schemes, analytics, and offline farming support.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7faf4",
+  "theme_color": "#1b5e20",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

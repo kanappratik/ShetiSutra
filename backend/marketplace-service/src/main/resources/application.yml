@@ -1,0 +1,20 @@
+server:
+  port: ${SERVER_PORT:8085}
+spring:
+  application:
+    name: marketplace-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${DB_NAME:shetisutra_market}
+    username: ${DB_USER:shetisutra}
+    password: ${DB_PASSWORD:shetisutra}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+management.endpoints.web.exposure.include: health
+shetisutra.jwt.secret: ${JWT_SECRET:shetisutra-dev-secret-key-32bytes!}

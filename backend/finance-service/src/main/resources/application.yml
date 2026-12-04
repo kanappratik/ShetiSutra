@@ -1,0 +1,27 @@
+server:
+  port: ${SERVER_PORT:8086}
+spring:
+  application:
+    name: finance-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${DB_NAME:shetisutra_finance}
+    username: ${DB_USER:shetisutra}
+    password: ${DB_PASSWORD:shetisutra}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      group-id: finance-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      missing-topics-fatal: false
+management.endpoints.web.exposure.include: health
+shetisutra.jwt.secret: ${JWT_SECRET:shetisutra-dev-secret-key-32bytes!}
