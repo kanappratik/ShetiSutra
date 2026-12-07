@@ -19,7 +19,6 @@ import {
   TrendingUp,
   Sparkles,
   CheckCircle2,
-  Calculator,
   MessageSquare,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -91,16 +90,6 @@ interface AiBriefSummary {
   recommendations?: { id: number; category: string; recommendation: L10n; suggestedAction?: string }[];
 }
 
-const SIM_CROP_BENCH: Record<string, { qtlPerAc: number; avgPrice: number; waterLPerDay: number }> = {
-  onion: { qtlPerAc: 110, avgPrice: 1950, waterLPerDay: 9500 },
-  sugarcane: { qtlPerAc: 420, avgPrice: 325, waterLPerDay: 14000 },
-  tomato: { qtlPerAc: 145, avgPrice: 1550, waterLPerDay: 10500 },
-  cotton: { qtlPerAc: 14, avgPrice: 7350, waterLPerDay: 8500 },
-  soybean: { qtlPerAc: 11, avgPrice: 4680, waterLPerDay: 6500 },
-  grape: { qtlPerAc: 95, avgPrice: 5600, waterLPerDay: 11000 },
-  wheat: { qtlPerAc: 22, avgPrice: 2650, waterLPerDay: 7200 },
-};
-
 const DAILY_TIPS: L10n[] = [
   {
     en: "Tip of the Day: Irrigate early morning (5–8 AM) or dusk to cut evaporation losses by up to 28%.",
@@ -137,9 +126,6 @@ export default function DashboardPage() {
   const [autoSyncing, setAutoSyncing] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [tipIndex, setTipIndex] = useState(0);
-  const [simCrop, setSimCrop] = useState(farmer?.primaryCrop || "onion");
-  const [simAcres, setSimAcres] = useState(farmer?.farmAreaAcres ?? 2.5);
-  const [simUseDrip, setSimUseDrip] = useState(true);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -560,102 +546,6 @@ export default function DashboardPage() {
         profit={finance?.profit}
         lang={lang}
       />
-
-      {/* 4. Interactive Farmer Profit, Water & Yield Gain Simulator */}
-      {(() => {
-        const bench = SIM_CROP_BENCH[simCrop] || SIM_CROP_BENCH.onion;
-        const estYield = Math.round(bench.qtlPerAc * simAcres * (simUseDrip ? 1.18 : 1.0));
-        const extraIncome = Math.round(bench.qtlPerAc * simAcres * bench.avgPrice * (simUseDrip ? 0.18 : 0.08));
-        const litersSavedDay = simUseDrip ? Math.round(bench.waterLPerDay * simAcres * 0.45) : 0;
-        return (
-          <section className="card space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#A5F02F]">
-                  <Calculator className="h-3.5 w-3.5" />
-                  {pickL10n(
-                    {
-                      en: "Interactive Farm Gain Calculator",
-                      hi: "किसान लाभ व पानी बचत कैलकुलेटर",
-                      mr: "शेतकरी उत्पन्न व पाणी बचत गणित",
-                    },
-                    lang
-                  )}
-                </span>
-                <h2 className="text-lg font-extrabold text-[#0D2414] dark:text-white">
-                  {pickL10n(
-                    {
-                      en: "See How Much Water & Extra Harvest Income You Can Unlock",
-                      hi: "जानें स्मार्ट सिंचाई व सही सलाह से कितनी पानी बचत व अतिरिक्त कमाई होगी",
-                      mr: "तुमच्या एकरावर किती पाणी व जादा उत्पन्न वाढू शकते ते पहा",
-                    },
-                    lang
-                  )}
-                </h2>
-              </div>
-            </div>
-
-            <div className="grid gap-4 lg:grid-cols-12 lg:items-center">
-              <div className="grid gap-3 sm:grid-cols-3 lg:col-span-6">
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold text-[#4b6352] dark:text-[#A7B9AC]">Crop</label>
-                  <select className="input h-10 text-xs" value={simCrop} onChange={(e) => setSimCrop(e.target.value)}>
-                    {Object.keys(SIM_CROP_BENCH).map((cid) => (
-                      <option key={cid} value={cid} className="capitalize">
-                        {cid.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold text-[#4b6352] dark:text-[#A7B9AC]">
-                    Land: <strong className="text-[#A5F02F]">{simAcres} Acres</strong>
-                  </label>
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={20}
-                    step={0.5}
-                    value={simAcres}
-                    onChange={(e) => setSimAcres(Number(e.target.value))}
-                    className="mt-2 w-full accent-[#A5F02F]"
-                  />
-                </div>
-                <div className="flex items-end">
-                  <button
-                    type="button"
-                    onClick={() => setSimUseDrip((v) => !v)}
-                    className={`h-10 w-full rounded-md border px-3 text-xs font-extrabold transition ${
-                      simUseDrip
-                        ? "border-[#A5F02F] bg-[#A5F02F] text-black"
-                        : "border-[#163621] bg-[#070B08] text-[#C4D6CA]"
-                    }`}
-                  >
-                    {simUseDrip ? "Smart Drip + AI: ON" : "Flood Mode (Switch to Drip)"}
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 lg:col-span-6">
-                <div className="rounded-md border border-[#164028] bg-[#f4f9f5] p-3 text-center dark:bg-[#050805]">
-                  <div className="text-[10px] font-bold uppercase text-[#789582]">Est. Harvest</div>
-                  <div className="mt-0.5 text-lg font-black text-[#0D2414] dark:text-white">{estYield.toLocaleString()} qtl</div>
-                </div>
-                <div className="rounded-md border border-[#19C765]/40 bg-[#eef6f0] p-3 text-center dark:bg-[#07180d]">
-                  <div className="text-[10px] font-bold uppercase text-[#19C765]">Extra Gain / Season</div>
-                  <div className="mt-0.5 text-lg font-black text-[#15803d] dark:text-[#A5F02F]">
-                    +₹{extraIncome.toLocaleString()}
-                  </div>
-                </div>
-                <div className="rounded-md border border-[#164028] bg-[#f4f9f5] p-3 text-center dark:bg-[#050805]">
-                  <div className="text-[10px] font-bold uppercase text-[#789582]">Water Saved / Day</div>
-                  <div className="mt-0.5 text-lg font-black text-sky-500">{litersSavedDay.toLocaleString()} L</div>
-                </div>
-              </div>
-            </div>
-          </section>
-        );
-      })()}
     </div>
   );
 }

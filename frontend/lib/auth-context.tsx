@@ -14,9 +14,18 @@ import { flushOutbox, getOutbox } from "./offline";
 
 export type ThemeMode = "light" | "dark";
 
+export interface AdminUserSession {
+  id: number;
+  name: string;
+  email: string;
+  notificationEmail?: string | null;
+}
+
 interface AuthContextValue {
   farmer: FarmerProfile | null;
   token: string | null;
+  adminSession: AdminUserSession | null;
+  adminToken: string | null;
   lang: Lang;
   theme: ThemeMode;
   online: boolean;
@@ -25,7 +34,9 @@ interface AuthContextValue {
   setLang: (lang: Lang) => void;
   toggleTheme: () => void;
   setSession: (token: string, farmer: FarmerProfile) => void;
+  setAdminSession: (token: string, admin: AdminUserSession) => void;
   logout: () => void;
+  logoutAdmin: () => void;
   refreshProfile: () => Promise<void>;
   refreshPending: () => void;
   syncNow: () => Promise<{ synced: number; failed: number; errors: string[] }>;
@@ -34,10 +45,20 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const LANG_KEY = "shetisutra_lang";
 const THEME_KEY = "shetisutra_theme";
+const ADMIN_TOKEN_KEY = "shetisutra_admin_token";
+const ADMIN_USER_KEY = "shetisutra_admin_user";
+
+function clearStoredAdmin(): void {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(ADMIN_TOKEN_KEY);
+  localStorage.removeItem(ADMIN_USER_KEY);
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [farmer, setFarmer] = useState<FarmerProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [adminSession, setAdminSessionState] = useState<AdminUserSession | null>(null);
+  const [adminToken, setAdminTokenState] = useState<string | null>(null);
   const [lang, setLangState] = useState<Lang>("mr");
   const [theme, setTheme] = useState<ThemeMode>("dark");
   const [online, setOnline] = useState(true);
@@ -59,11 +80,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const storedToken = getStoredToken();
     const storedFarmer = getStoredFarmer();
+    const storedAdminToken = localStorage.getItem(ADMIN_TOKEN_KEY);
+    const storedAdminRaw = localStorage.getItem(ADMIN_USER_KEY);
+    let parsedAdmin: AdminUserSession | null = null;
+    if (storedAdminRaw) {
+      try {
+        parsedAdmin = JSON.parse(storedAdminRaw) as AdminUserSession;
+      } catch {
+        parsedAdmin = null;
+      }
+    }
+
     const storedLang = (localStorage.getItem(LANG_KEY) as Lang | null) || storedFarmer?.language || "mr";
     const storedTheme = (localStorage.getItem(THEME_KEY) as ThemeMode | null) || "dark";
 
-    setToken(storedToken);
-    setFarmer(storedFarmer);
+    // Enforce single active role session per browser: either Admin OR User, never both
+    if (storedAdminToken && parsedAdmin) {
+      clearStoredAuth();
+      setToken(null);
+      setFarmer(null);
+      setAdminTokenState(storedAdminToken);
+      setAdminSessionState(parsedAdmin);
+    } else {
+      clearStoredAdmin();
+      setAdminTokenState(null);
+      setAdminSessionState(null);
+      setToken(storedToken);
+      setFarmer(storedFarmer);
+    }
+
     setLangState(storedLang);
     setTheme(storedTheme);
     document.documentElement.classList.toggle("dark", storedTheme === "dark");
@@ -76,7 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
 
-    if (storedToken) {
+    if (storedToken && !(storedAdminToken && parsedAdmin)) {
       apiRequest<FarmerProfile>("/api/auth/me", { cacheKey: "profile" })
         .then((profile) => {
           setStoredAuth(storedToken, profile);
@@ -142,6 +187,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const setSession = (nextToken: string, nextFarmer: FarmerProfile) => {
+    clearStoredAdmin();
+    setAdminTokenState(null);
+    setAdminSessionState(null);
     setStoredAuth(nextToken, nextFarmer);
     setToken(nextToken);
     setFarmer(nextFarmer);
@@ -150,10 +198,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const setAdminSession = (nextToken: string, nextAdmin: AdminUserSession) => {
+    clearStoredAuth();
+    setToken(null);
+    setFarmer(null);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(ADMIN_TOKEN_KEY, nextToken);
+      localStorage.setItem(ADMIN_USER_KEY, JSON.stringify(nextAdmin));
+    }
+    setAdminTokenState(nextToken);
+    setAdminSessionState(nextAdmin);
+  };
+
   const logout = () => {
     clearStoredAuth();
     setToken(null);
     setFarmer(null);
+  };
+
+  const logoutAdmin = () => {
+    clearStoredAdmin();
+    setAdminTokenState(null);
+    setAdminSessionState(null);
   };
 
   const refreshProfile = async () => {
@@ -173,6 +239,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         farmer,
         token,
+        adminSession,
+        adminToken,
         lang,
         theme,
         online,
@@ -181,7 +249,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLang,
         toggleTheme,
         setSession,
+        setAdminSession,
         logout,
+        logoutAdmin,
         refreshProfile,
         refreshPending,
         syncNow,

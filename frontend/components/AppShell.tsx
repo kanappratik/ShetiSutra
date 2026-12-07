@@ -7,7 +7,6 @@ import {
   Sprout,
   Mic,
   WifiOff,
-  RefreshCw,
   LogOut,
   LogIn,
   Sun,
@@ -48,14 +47,13 @@ interface HeaderNotif {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { farmer, token, lang, setLang, theme, toggleTheme, online, pendingCount, syncNow, logout } = useAuth();
+  const { farmer, token, adminSession, lang, setLang, theme, toggleTheme, online, logout, logoutAdmin } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifs, setNotifs] = useState<HeaderNotif[]>([]);
-  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     const onOpenMore = () => setMoreOpen(true);
@@ -77,15 +75,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .then(setNotifs)
       .catch(() => undefined);
   }, [token, pathname]);
-
-  const handleSync = async () => {
-    setSyncing(true);
-    try {
-      await syncNow();
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   const openVoiceAssistant = () => {
     setVoiceOpen(true);
@@ -167,17 +156,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <WifiOff className="h-3 w-3" />
                 <span className="hidden sm:inline">{pickL10n(UI_TEXT.offline, lang)}</span>
               </span>
-            )}
-
-            {pendingCount > 0 && (
-              <button
-                onClick={handleSync}
-                disabled={!online || syncing}
-                className="inline-flex items-center gap-1 rounded-sm bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-200 dark:border dark:border-amber-500/30 dark:bg-amber-950/70 dark:text-amber-200"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-                {pendingCount}
-              </button>
             )}
 
             {/* Notification Center Bell & Fixed High-Z Popup Panel (always clickable) */}
@@ -327,7 +305,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <option value="en">EN</option>
             </select>
 
-            {farmer ? (
+            {adminSession ? (
+              <div className="flex items-center gap-1">
+                <Link
+                  href="/admin"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#19C765]/50 bg-white px-2.5 text-xs font-bold text-[#0D2414] hover:border-[#A5F02F] dark:bg-[#070B08] dark:text-[#A5F02F]"
+                  title="Admin Console"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#19C765]" />
+                  <span className="hidden xl:inline">{adminSession.name.split(" ")[0]}</span>
+                </Link>
+                <button
+                  onClick={() => {
+                    logoutAdmin();
+                    router.push("/login");
+                  }}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#c3d9c9] bg-white text-[#0D2414] hover:border-rose-500 dark:border-[#164028] dark:bg-[#070B08] dark:text-[#C4D6CA]"
+                  title="Sign out"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : farmer ? (
               <div className="flex items-center gap-1">
                 <Link
                   href="/profile"
@@ -357,19 +356,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="hidden sm:inline">{pickL10n(UI_TEXT.signIn, lang)}</span>
               </Link>
             )}
-
-            <Link
-              href="/admin"
-              className={`inline-flex h-9 items-center gap-1 rounded-md border px-2.5 text-xs font-bold transition ${
-                pathname === "/admin"
-                  ? "border-[#A5F02F] bg-[#A5F02F] text-[#000000]"
-                  : "border-[#c3d9c9] bg-white text-[#0D2414] hover:border-[#19C765] dark:border-[#164028] dark:bg-[#070B08] dark:text-[#C4D6CA] dark:hover:text-[#A5F02F]"
-              }`}
-              title="Admin Login / Register (person@shetisutra.com)"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-[#19C765]" />
-              <span className="hidden md:inline">Admin</span>
-            </Link>
           </div>
         </div>
       </header>

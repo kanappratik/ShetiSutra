@@ -8,7 +8,8 @@ interface CropInputSpec {
   id: string;
   label: L10n;
   seedKgPerAc: number;
-  spacingCm: string;
+  defaultRowCm: number;
+  defaultPlantCm: number;
   ureaBagsPerAc: number;
   dapBagsPerAc: number;
   mopBagsPerAc: number;
@@ -21,7 +22,8 @@ const CROP_INPUT_SPECS: CropInputSpec[] = [
     id: "onion",
     label: { en: "Onion", hi: "प्याज", mr: "कांदा" },
     seedKgPerAc: 3.5,
-    spacingCm: "15 x 10 cm",
+    defaultRowCm: 15,
+    defaultPlantCm: 10,
     ureaBagsPerAc: 1.8,
     dapBagsPerAc: 1.2,
     mopBagsPerAc: 0.8,
@@ -36,7 +38,8 @@ const CROP_INPUT_SPECS: CropInputSpec[] = [
     id: "potato",
     label: { en: "Potato", hi: "आलू", mr: "बटाटा" },
     seedKgPerAc: 650,
-    spacingCm: "60 x 20 cm",
+    defaultRowCm: 60,
+    defaultPlantCm: 20,
     ureaBagsPerAc: 2.0,
     dapBagsPerAc: 1.5,
     mopBagsPerAc: 1.2,
@@ -51,7 +54,8 @@ const CROP_INPUT_SPECS: CropInputSpec[] = [
     id: "sugarcane",
     label: { en: "Sugarcane", hi: "गन्ना", mr: "ऊस" },
     seedKgPerAc: 2800,
-    spacingCm: "120 x 30 cm",
+    defaultRowCm: 120,
+    defaultPlantCm: 30,
     ureaBagsPerAc: 4.0,
     dapBagsPerAc: 2.0,
     mopBagsPerAc: 1.6,
@@ -66,7 +70,8 @@ const CROP_INPUT_SPECS: CropInputSpec[] = [
     id: "soybean",
     label: { en: "Soybean", hi: "सोयाबीन", mr: "सोयाबीन" },
     seedKgPerAc: 26,
-    spacingCm: "45 x 5 cm",
+    defaultRowCm: 45,
+    defaultPlantCm: 5,
     ureaBagsPerAc: 0.4,
     dapBagsPerAc: 1.1,
     mopBagsPerAc: 0.5,
@@ -81,7 +86,8 @@ const CROP_INPUT_SPECS: CropInputSpec[] = [
     id: "cotton",
     label: { en: "Cotton", hi: "कपास", mr: "कापूस" },
     seedKgPerAc: 0.9,
-    spacingCm: "90 x 60 cm",
+    defaultRowCm: 90,
+    defaultPlantCm: 60,
     ureaBagsPerAc: 2.2,
     dapBagsPerAc: 1.2,
     mopBagsPerAc: 1.0,
@@ -96,7 +102,8 @@ const CROP_INPUT_SPECS: CropInputSpec[] = [
     id: "wheat",
     label: { en: "Wheat", hi: "गेहूँ", mr: "गहू" },
     seedKgPerAc: 42,
-    spacingCm: "22.5 cm line",
+    defaultRowCm: 22.5,
+    defaultPlantCm: 5,
     ureaBagsPerAc: 2.1,
     dapBagsPerAc: 1.1,
     mopBagsPerAc: 0.5,
@@ -111,7 +118,8 @@ const CROP_INPUT_SPECS: CropInputSpec[] = [
     id: "tomato",
     label: { en: "Tomato", hi: "टमाटर", mr: "टोमॅटो" },
     seedKgPerAc: 0.08,
-    spacingCm: "90 x 45 cm",
+    defaultRowCm: 90,
+    defaultPlantCm: 45,
     ureaBagsPerAc: 2.3,
     dapBagsPerAc: 1.5,
     mopBagsPerAc: 1.2,
@@ -133,16 +141,31 @@ export function FarmInputPlanner({
   initialCrop?: string;
   initialAcres?: number;
 }) {
-  const [selectedCrop, setSelectedCrop] = useState(
-    CROP_INPUT_SPECS.some((c) => c.id === initialCrop) ? initialCrop : "onion"
-  );
+  const initialSpec = CROP_INPUT_SPECS.find((c) => c.id === initialCrop) || CROP_INPUT_SPECS[0];
+  const [selectedCrop, setSelectedCrop] = useState(initialSpec.id);
   const [acres, setAcres] = useState(initialAcres > 0 ? initialAcres : 2);
+  const [rowCm, setRowCm] = useState(initialSpec.defaultRowCm);
+  const [plantCm, setPlantCm] = useState(initialSpec.defaultPlantCm);
 
   const spec = CROP_INPUT_SPECS.find((c) => c.id === selectedCrop) || CROP_INPUT_SPECS[0];
-  const totalSeed = Number((spec.seedKgPerAc * acres).toFixed(1));
-  const ureaBags = Math.max(0.5, Number((spec.ureaBagsPerAc * acres).toFixed(1)));
-  const dapBags = Math.max(0.5, Number((spec.dapBagsPerAc * acres).toFixed(1)));
-  const mopBags = Math.max(0.5, Number((spec.mopBagsPerAc * acres).toFixed(1)));
+
+  const handleSelectCrop = (cropId: string) => {
+    const next = CROP_INPUT_SPECS.find((c) => c.id === cropId) || CROP_INPUT_SPECS[0];
+    setSelectedCrop(next.id);
+    setRowCm(next.defaultRowCm);
+    setPlantCm(next.defaultPlantCm);
+  };
+
+  const safeRow = Math.max(5, rowCm || spec.defaultRowCm);
+  const safePlant = Math.max(2, plantCm || spec.defaultPlantCm);
+  const rawDensityRatio = (spec.defaultRowCm * spec.defaultPlantCm) / (safeRow * safePlant);
+  const densityRatio = Math.min(2.2, Math.max(0.45, rawDensityRatio));
+  const fertFactor = 1 + (densityRatio - 1) * 0.45;
+
+  const totalSeed = Number((spec.seedKgPerAc * acres * densityRatio).toFixed(1));
+  const ureaBags = Math.max(0.5, Number((spec.ureaBagsPerAc * acres * fertFactor).toFixed(1)));
+  const dapBags = Math.max(0.5, Number((spec.dapBagsPerAc * acres * fertFactor).toFixed(1)));
+  const mopBags = Math.max(0.5, Number((spec.mopBagsPerAc * acres * fertFactor).toFixed(1)));
 
   return (
     <div className="card space-y-4 p-5">
@@ -183,7 +206,7 @@ export function FarmInputPlanner({
             <button
               key={c.id}
               type="button"
-              onClick={() => setSelectedCrop(c.id)}
+              onClick={() => handleSelectCrop(c.id)}
               className={`rounded-sm border px-2.5 py-1 text-xs font-bold transition ${
                 selectedCrop === c.id
                   ? "border-[#A5F02F] bg-[#A5F02F] text-[#050805]"
@@ -223,11 +246,48 @@ export function FarmInputPlanner({
         </div>
 
         <div className="rounded-sm border border-[#c8ded0] bg-[#f4f9f5] p-3 dark:border-[#163621] dark:bg-[#050805]">
-          <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#789582]">
-            <Ruler className="h-3 w-3" />
-            {pickL10n({ en: "Row Spacing", hi: "पौध दूरी", mr: "लागवड अंतर" }, lang)}
+          <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase text-[#789582]">
+            <span className="flex items-center gap-1">
+              <Ruler className="h-3 w-3" />
+              {pickL10n({ en: "Row Spacing (cm)", hi: "पौध दूरी (cm)", mr: "लागवड अंतर (cm)" }, lang)}
+            </span>
+            {(rowCm !== spec.defaultRowCm || plantCm !== spec.defaultPlantCm) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRowCm(spec.defaultRowCm);
+                  setPlantCm(spec.defaultPlantCm);
+                }}
+                className="text-[9px] font-extrabold text-[#19C765] hover:underline"
+              >
+                Reset
+              </button>
+            )}
           </div>
-          <div className="mt-1 text-sm font-extrabold text-[#0D2414] dark:text-white">{spec.spacingCm}</div>
+          <div className="mt-1.5 flex items-center gap-1">
+            <input
+              type="number"
+              min={5}
+              max={300}
+              step={1}
+              aria-label="Row spacing cm"
+              value={rowCm}
+              onChange={(e) => setRowCm(Math.max(5, Number(e.target.value) || spec.defaultRowCm))}
+              className="w-14 rounded border border-[#c8ded0] bg-white px-1.5 py-0.5 text-center text-xs font-extrabold text-[#0D2414] focus:border-[#19C765] focus:outline-none dark:border-[#164028] dark:bg-[#0B120D] dark:text-white"
+            />
+            <span className="text-xs font-bold text-[#789582]">×</span>
+            <input
+              type="number"
+              min={2}
+              max={200}
+              step={1}
+              aria-label="Plant spacing cm"
+              value={plantCm}
+              onChange={(e) => setPlantCm(Math.max(2, Number(e.target.value) || spec.defaultPlantCm))}
+              className="w-14 rounded border border-[#c8ded0] bg-white px-1.5 py-0.5 text-center text-xs font-extrabold text-[#0D2414] focus:border-[#19C765] focus:outline-none dark:border-[#164028] dark:bg-[#0B120D] dark:text-white"
+            />
+            <span className="text-[11px] font-bold text-[#789582]">cm</span>
+          </div>
         </div>
 
         <div className="rounded-sm border border-[#c8ded0] bg-[#f4f9f5] p-3 dark:border-[#163621] dark:bg-[#050805]">

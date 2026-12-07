@@ -20,13 +20,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { FarmerDoc, FarmerProfile, getApiBase } from "@/lib/api";
-
-interface AdminUser {
-  id: number;
-  name: string;
-  email: string;
-  notificationEmail?: string | null;
-}
+import { useAuth } from "@/lib/auth-context";
 
 interface AdminFarmer extends FarmerProfile {
   docCount?: number;
@@ -40,9 +34,6 @@ interface DeleteAuditResponse {
   adminEmailStatus: string;
   providerInfo?: string | null;
 }
-
-const ADMIN_TOKEN_KEY = "shetisutra_admin_token";
-const ADMIN_USER_KEY = "shetisutra_admin_user";
 
 async function adminApi<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
@@ -58,17 +49,8 @@ async function adminApi<T>(path: string, token: string | null, init?: RequestIni
 }
 
 export default function AdminPortalPage() {
-  const [adminToken, setAdminToken] = useState<string | null>(null);
-  const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
+  const { adminToken, adminSession, logoutAdmin, ready } = useAuth();
   const [auditEmail, setAuditEmail] = useState<string | null>(null);
-
-  // Separate Admin Login / Register state
-  const [authTab, setAuthTab] = useState<"login" | "register">("login");
-  const [regName, setRegName] = useState("");
-  const [emailInput, setEmailInput] = useState("");
-  const [notifEmailInput, setNotifEmailInput] = useState("kanappratik@gmail.com");
-  const [passwordInput, setPasswordInput] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
 
   // Registered Farmers directory & data verification / removal
   const [users, setUsers] = useState<AdminFarmer[]>([]);
@@ -87,57 +69,20 @@ export default function AdminPortalPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [lastDeleteAudit, setLastDeleteAudit] = useState<DeleteAuditResponse | null>(null);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const savedTok = localStorage.getItem(ADMIN_TOKEN_KEY);
-    const savedUsr = localStorage.getItem(ADMIN_USER_KEY);
-    if (savedTok) setAdminToken(savedTok);
-    if (savedUsr) {
-      try {
-        setAdminUser(JSON.parse(savedUsr) as AdminUser);
-      } catch {
-        // Ignore malformed cache
-      }
-    }
-  }, []);
-
-  const saveAdminSession = (tok: string, usr: AdminUser) => {
-    setAdminToken(tok);
-    setAdminUser(usr);
-    if (typeof window !== "undefined") {
-      localStorage.setItem(ADMIN_TOKEN_KEY, tok);
-      localStorage.setItem(ADMIN_USER_KEY, JSON.stringify(usr));
-    }
-  };
-
-  const signOutAdmin = () => {
-    setAdminToken(null);
-    setAdminUser(null);
-    setUsers([]);
-    setSelectedId(null);
-    setNotice(null);
-    setError(null);
-    if (typeof window !== "undefined") {
-      localStorage.removeItem(ADMIN_TOKEN_KEY);
-      localStorage.removeItem(ADMIN_USER_KEY);
-    }
-  };
-
   const loadAdminUsers = async (tok = adminToken) => {
     if (!tok) return;
     setLoading(true);
     setError(null);
     try {
-      const st = await adminApi<{ isAdmin: boolean; admin?: AdminUser; auditEmail?: string }>(
+      const st = await adminApi<{ isAdmin: boolean; admin?: { notificationEmail?: string | null }; auditEmail?: string }>(
         "/api/auth/admin/status",
         tok
       );
       if (!st.isAdmin) {
-        signOutAdmin();
-        setError("Session expired. Please sign in with your @shetisutra.com Admin account.");
+        logoutAdmin();
+        setError("Session expired. Please sign in again.");
         return;
       }
-      if (st.admin) setAdminUser(st.admin);
       setAuditEmail(st.auditEmail || st.admin?.notificationEmail || null);
 
       const list = await adminApi<AdminFarmer[]>("/api/auth/admin/farmers", tok);
@@ -161,40 +106,6 @@ export default function AdminPortalPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adminToken]);
-
-  const handleAdminAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    const cleanEmail = emailInput.trim().toLowerCase();
-    if (!cleanEmail.endsWith("@shetisutra.com")) {
-      setError("Admin email must end with @shetisutra.com (e.g. pratik@shetisutra.com).");
-      return;
-    }
-    setAuthBusy(true);
-    try {
-      const endpoint = authTab === "register" ? "/api/auth/admin/register" : "/api/auth/admin/login";
-      const payload =
-        authTab === "register"
-          ? {
-              name: regName.trim(),
-              email: cleanEmail,
-              notificationEmail: notifEmailInput.trim() || null,
-              password: passwordInput,
-            }
-          : { email: cleanEmail, password: passwordInput };
-      const res = await adminApi<{ token: string; admin: AdminUser }>(endpoint, null, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      saveAdminSession(res.token, res.admin);
-      setPasswordInput("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Admin authentication failed.");
-    } finally {
-      setAuthBusy(false);
-    }
-  };
 
   const selectedUser = useMemo(
     () => users.find((u) => u.id === selectedId) || null,
@@ -290,138 +201,33 @@ export default function AdminPortalPage() {
     }
   };
 
-  // Dedicated Admin Register / Login Gate (name@shetisutra.com + password)
-  if (!adminToken || !adminUser) {
+  if (!ready) {
+    return null;
+  }
+
+  // Redirect Prompt when no active Admin session
+  if (!adminToken || !adminSession) {
     return (
       <div className="mx-auto max-w-md py-6">
-        <div className="card space-y-5 p-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-md bg-[#A5F02F] text-[#000000]">
-              <ShieldCheck className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-extrabold text-[#0D2414] dark:text-white">
-                ShetiSutra Admin Portal
-              </h1>
-              <p className="text-xs text-[#4F6B57] dark:text-[#8aa393]">
-                Dedicated <code className="text-[#19C765]">person@shetisutra.com</code> Access • User Data Verification &amp; Removal
-              </p>
-            </div>
+        <div className="card space-y-4 p-6 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-md bg-[#A5F02F] text-[#000000]">
+            <ShieldCheck className="h-6 w-6" />
           </div>
-
-          <div className="grid grid-cols-2 gap-1 rounded-md border border-[#c8ded0] bg-[#eef6f0] p-1 dark:border-[#164028] dark:bg-[#000000]">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab("login");
-                setError(null);
-              }}
-              className={`rounded-sm py-2 text-xs font-bold transition ${
-                authTab === "login"
-                  ? "bg-[#A5F02F] text-[#000000]"
-                  : "text-[#36503e] hover:text-[#0D2414] dark:text-[#C4D6CA] dark:hover:text-white"
-              }`}
-            >
-              Admin Login
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab("register");
-                setError(null);
-              }}
-              className={`rounded-sm py-2 text-xs font-bold transition ${
-                authTab === "register"
-                  ? "bg-[#A5F02F] text-[#000000]"
-                  : "text-[#36503e] hover:text-[#0D2414] dark:text-[#C4D6CA] dark:hover:text-white"
-              }`}
-            >
-              Admin Register
-            </button>
-          </div>
-
+          <h1 className="text-xl font-extrabold text-[#0D2414] dark:text-white">
+            Admin Sign In Required
+          </h1>
+          <p className="text-xs text-[#4F6B57] dark:text-[#8aa393]">
+            Please sign in using the Admin option on the Login page to open the console.
+          </p>
           {error && (
             <div className="rounded-sm border border-rose-400 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:border-rose-500/50 dark:bg-rose-950/40 dark:text-rose-200">
               {error}
             </div>
           )}
-
-          <form onSubmit={handleAdminAuth} className="space-y-3.5">
-            {authTab === "register" && (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
-                  Admin Full Name
-                </label>
-                <input
-                  required
-                  value={regName}
-                  onChange={(e) => setRegName(e.target.value)}
-                  placeholder="e.g. Pratik Kanap"
-                  className="input"
-                />
-              </div>
-            )}
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
-                Admin ID (<code className="text-[#19C765]">name@shetisutra.com</code>)
-              </label>
-              <input
-                type="email"
-                required
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                placeholder="pratik@shetisutra.com"
-                className="input"
-              />
-            </div>
-
-            {authTab === "register" && (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
-                  Admin Personal Inbox (For User Deletion Audit Emails)
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={notifEmailInput}
-                  onChange={(e) => setNotifEmailInput(e.target.value)}
-                  placeholder="kanappratik@gmail.com"
-                  className="input"
-                />
-              </div>
-            )}
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
-                Password
-              </label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="Enter admin password"
-                className="input"
-              />
-            </div>
-
-            <button type="submit" disabled={authBusy} className="btn-lime w-full">
-              <Lock className="h-4 w-4" />
-              {authBusy
-                ? "Authenticating..."
-                : authTab === "register"
-                  ? "Register Admin & Open Console"
-                  : "Login to Admin Console"}
-            </button>
-          </form>
-
-          <div className="border-t border-[#c8ded0] pt-3 text-center text-xs dark:border-[#164028]">
-            <Link href="/login" className="font-semibold text-[#15803d] hover:underline dark:text-[#19C765]">
-              ← Back to Farmer Login / Register
-            </Link>
-          </div>
+          <Link href="/login?role=admin" className="btn-lime inline-flex w-full justify-center">
+            <Lock className="h-4 w-4" />
+            Go to Login
+          </Link>
         </div>
       </div>
     );
@@ -437,14 +243,14 @@ export default function AdminPortalPage() {
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#19C765]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Admin: {adminUser.name} ({adminUser.email})
+            Admin: {adminSession.name}
           </span>
           <h1 className="text-2xl font-extrabold text-[#0D2414] dark:text-white">
             Registered Users Management
           </h1>
           <p className="text-xs text-[#4F6B57] dark:text-[#98B4A0]">
-            Verify user profile/document data or remove accounts. Every removal automatically emails an audit report to Admin&apos;s inbox:{" "}
-            <strong className="text-[#15803d] dark:text-[#A5F02F]">{auditEmail || "Configured SMTP"}</strong>
+            Verify user profile/document data or remove accounts. Every removal emails an audit report to:{" "}
+            <strong className="text-[#15803d] dark:text-[#A5F02F]">{auditEmail || "Configured Inbox"}</strong>
           </p>
         </div>
 
@@ -460,11 +266,15 @@ export default function AdminPortalPage() {
           </button>
           <button
             type="button"
-            onClick={signOutAdmin}
+            onClick={() => {
+              logoutAdmin();
+              setUsers([]);
+              setSelectedId(null);
+            }}
             className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-500 hover:bg-rose-500/20"
           >
             <LogOut className="h-3.5 w-3.5" />
-            Admin Logout
+            Logout
           </button>
         </div>
       </div>

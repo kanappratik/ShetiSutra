@@ -577,7 +577,7 @@ public class AuthService {
     if (!clean.matches("^[a-z0-9._-]{2,60}@shetisutra\\.com$")) {
       throw new ApiException(
           HttpStatus.BAD_REQUEST,
-          "Admin email must follow name@shetisutra.com format (e.g. pratik@shetisutra.com).");
+          "Please enter an authorized admin email address.");
     }
     return clean;
   }
@@ -585,7 +585,7 @@ public class AuthService {
   public Map<String, Object> registerAdmin(AuthController.AdminRegisterRequest req) {
     String email = normalizeAdminDomainEmail(req.email());
     if (adminAccounts.existsByEmailIgnoreCase(email)) {
-      throw new ApiException(HttpStatus.CONFLICT, "This @shetisutra.com admin account already exists. Please sign in.");
+      throw new ApiException(HttpStatus.CONFLICT, "This admin account already exists. Please sign in.");
     }
     AdminAccount admin = new AdminAccount();
     admin.setName(req.name().trim());
@@ -627,7 +627,7 @@ public class AuthService {
 
   private AdminAccount requireAdmin() {
     if (!CurrentUser.isAdmin()) {
-      throw new ApiException(HttpStatus.FORBIDDEN, "Admin login (@shetisutra.com) is required.");
+      throw new ApiException(HttpStatus.FORBIDDEN, "Admin authentication is required.");
     }
     return adminAccounts.findById(CurrentUser.id())
         .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Admin session invalid. Please sign in again."));

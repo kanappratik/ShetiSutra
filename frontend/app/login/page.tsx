@@ -14,7 +14,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { apiRequest, FarmerProfile } from "@/lib/api";
-import { useAuth } from "@/lib/auth-context";
+import { AdminUserSession, useAuth } from "@/lib/auth-context";
 import { CROPS, Lang, pickL10n } from "@/lib/i18n";
 
 interface OtpResponse {
@@ -29,10 +29,17 @@ interface OtpResponse {
 }
 
 export default function LoginPage() {
-  const { setSession, lang } = useAuth();
+  const { setSession, setAdminSession, lang } = useAuth();
   const router = useRouter();
+  const [accountRole, setAccountRole] = useState<"user" | "admin">("user");
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loginView, setLoginView] = useState<"password" | "otp" | "forgot">("password");
+
+  // Admin auth fields
+  const [adminName, setAdminName] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminNotifEmail, setAdminNotifEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -65,10 +72,59 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("role") === "admin") {
+      setAccountRole("admin");
+    }
+  }, []);
+
+  useEffect(() => {
     if (resendSec <= 0) return;
     const t = setTimeout(() => setResendSec((s) => s - 1), 1000);
     return () => clearTimeout(t);
   }, [resendSec]);
+
+  const switchRole = (next: "user" | "admin") => {
+    setAccountRole(next);
+    setLoginView("password");
+    setError("");
+    setSuccessMsg("");
+    setOtp("");
+    setOtpSent(null);
+  };
+
+  const handleAdminAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSuccessMsg("");
+    setLoading(true);
+    try {
+      const endpoint = mode === "register" ? "/api/auth/admin/register" : "/api/auth/admin/login";
+      const payload =
+        mode === "register"
+          ? {
+              name: adminName.trim(),
+              email: adminEmail.trim().toLowerCase(),
+              notificationEmail: adminNotifEmail.trim() || null,
+              password: adminPassword,
+            }
+          : {
+              email: adminEmail.trim().toLowerCase(),
+              password: adminPassword,
+            };
+      const res = await apiRequest<{ token: string; admin: AdminUserSession }>(endpoint, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setAdminSession(res.token, res.admin);
+      router.push("/admin");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const switchTab = (next: "login" | "register") => {
     setMode(next);
@@ -243,23 +299,60 @@ export default function LoginPage() {
       <div className="card space-y-5 lg:col-span-7">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-md bg-[#A5F02F] text-[#000000]">
-            <Sprout className="h-5 w-5" />
+            {accountRole === "admin" ? <ShieldCheck className="h-5 w-5" /> : <Sprout className="h-5 w-5" />}
           </div>
           <div>
             <h1 className="text-lg font-bold text-[#0D2414] dark:text-white">
-              {mode === "register"
-                ? pickL10n({ en: "Farmer Register", hi: "किसान पंजीकरण", mr: "शेतकरी नोंदणी" }, lang)
-                : loginView === "forgot"
-                ? pickL10n({ en: "Reset Password", hi: "पासवर्ड रीसेट", mr: "पासवर्ड बदला" }, lang)
-                : pickL10n({ en: "Farmer Login", hi: "किसान लॉगिन", mr: "शेतकरी लॉगिन" }, lang)}
+              {accountRole === "admin"
+                ? mode === "register"
+                  ? pickL10n({ en: "Admin Register", hi: "एडमिन पंजीकरण", mr: "अॅडमिन नोंदणी" }, lang)
+                  : pickL10n({ en: "Admin Login", hi: "एडमिन लॉगिन", mr: "अॅडमिन लॉगिन" }, lang)
+                : mode === "register"
+                  ? pickL10n({ en: "User Register", hi: "किसान पंजीकरण", mr: "शेतकरी नोंदणी" }, lang)
+                  : loginView === "forgot"
+                    ? pickL10n({ en: "Reset Password", hi: "पासवर्ड रीसेट", mr: "पासवर्ड बदला" }, lang)
+                    : pickL10n({ en: "User Login", hi: "किसान लॉगिन", mr: "शेतकरी लॉगिन" }, lang)}
             </h1>
             <p className="text-xs text-[#4b6352] dark:text-[#8aa393]">
-              PostgreSQL Auth • OTP &amp; BCrypt Protected
+              {pickL10n(
+                {
+                  en: "Single active account per browser session",
+                  hi: "प्रति ब्राउज़र एक ही खाता सक्रिय रहेगा",
+                  mr: "एका ब्राउझरमध्ये एका वेळी एकच खाते सुरू राहील",
+                },
+                lang
+              )}
             </p>
           </div>
         </div>
 
-        {/* Strictly Two Primary Tabs: Login & Register */}
+        {/* Account Type Selector: User or Admin */}
+        <div className="grid grid-cols-2 gap-1 rounded-md border border-[#c8ded0] bg-[#f4f9f5] p-1 dark:border-[#164028] dark:bg-[#050805]">
+          <button
+            type="button"
+            onClick={() => switchRole("user")}
+            className={`rounded-sm py-2 text-xs font-bold transition ${
+              accountRole === "user"
+                ? "bg-[#19C765] text-[#000000]"
+                : "text-[#36503e] hover:text-[#0D2414] dark:text-[#C4D6CA] dark:hover:text-white"
+            }`}
+          >
+            {pickL10n({ en: "User", hi: "उपयोगकर्ता (किसान)", mr: "वापरकर्ता (शेतकरी)" }, lang)}
+          </button>
+          <button
+            type="button"
+            onClick={() => switchRole("admin")}
+            className={`rounded-sm py-2 text-xs font-bold transition ${
+              accountRole === "admin"
+                ? "bg-[#19C765] text-[#000000]"
+                : "text-[#36503e] hover:text-[#0D2414] dark:text-[#C4D6CA] dark:hover:text-white"
+            }`}
+          >
+            {pickL10n({ en: "Admin", hi: "एडमिन", mr: "अॅडमिन" }, lang)}
+          </button>
+        </div>
+
+        {/* Two Mode Tabs: Login & Register */}
         <div className="grid grid-cols-2 gap-1 rounded-md border border-[#c8ded0] bg-[#eef6f0] p-1 dark:border-[#164028] dark:bg-[#000000]">
           <button
             type="button"
@@ -285,14 +378,6 @@ export default function LoginPage() {
           </button>
         </div>
 
-        <Link
-          href="/admin"
-          className="flex items-center justify-between rounded-sm border border-[#19C765]/40 bg-[#f4f9f5] px-3.5 py-2 text-xs font-bold text-[#0D2414] transition hover:border-[#A5F02F] dark:border-[#164028] dark:bg-[#050805] dark:text-[#A5F02F]"
-        >
-          <span>Admin Login / Register (name@shetisutra.com)</span>
-          <span className="font-extrabold">Admin Portal →</span>
-        </Link>
-
         {error && (
           <div className="rounded-sm border border-rose-400 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:border-rose-500/50 dark:bg-rose-950/40 dark:text-rose-200">
             {error}
@@ -305,8 +390,85 @@ export default function LoginPage() {
           </div>
         )}
 
-        {/* TAB 1: LOGIN (Password default, with clean inline OTP & Forgot Password toggles) */}
-        {mode === "login" && loginView === "password" && (
+        {/* ADMIN PANEL FORM */}
+        {accountRole === "admin" && (
+          <form onSubmit={handleAdminAuth} className="space-y-3.5">
+            {mode === "register" && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
+                  Full Name *
+                </label>
+                <input
+                  className="input"
+                  required
+                  value={adminName}
+                  onChange={(e) => setAdminName(e.target.value)}
+                  placeholder="Enter your full name"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
+                Email *
+              </label>
+              <input
+                type="email"
+                className="input"
+                required
+                autoComplete="email"
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                placeholder="Enter your email"
+              />
+            </div>
+
+            {mode === "register" && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
+                  Alert Inbox Email
+                </label>
+                <input
+                  type="email"
+                  className="input"
+                  value={adminNotifEmail}
+                  onChange={(e) => setAdminNotifEmail(e.target.value)}
+                  placeholder="Email for account alerts"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
+                Password *
+              </label>
+              <input
+                type="password"
+                className="input"
+                required
+                minLength={6}
+                autoComplete={mode === "register" ? "new-password" : "current-password"}
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                placeholder={mode === "register" ? "Minimum 6 characters" : "Enter your password"}
+              />
+            </div>
+
+            <button type="submit" disabled={loading} className="btn-lime w-full">
+              {mode === "register" ? <UserPlus className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+              {loading
+                ? mode === "register"
+                  ? "Creating Admin Account..."
+                  : "Signing in..."
+                : mode === "register"
+                  ? "Register Admin"
+                  : "Login as Admin"}
+            </button>
+          </form>
+        )}
+
+        {/* TAB 1: USER LOGIN (Password default, with clean inline OTP & Forgot Password toggles) */}
+        {accountRole === "user" && mode === "login" && loginView === "password" && (
           <form onSubmit={handlePasswordLogin} className="space-y-3.5">
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
@@ -362,7 +524,7 @@ export default function LoginPage() {
           </form>
         )}
 
-        {mode === "login" && loginView === "otp" && (
+        {accountRole === "user" && mode === "login" && loginView === "otp" && (
           !otpSent ? (
             <form onSubmit={(e) => requestOtp("LOGIN", e)} className="space-y-3.5">
               <div>
@@ -446,7 +608,7 @@ export default function LoginPage() {
           )
         )}
 
-        {mode === "login" && loginView === "forgot" && (
+        {accountRole === "user" && mode === "login" && loginView === "forgot" && (
           !otpSent ? (
             <form onSubmit={(e) => requestOtp("RESET_PASSWORD", e)} className="space-y-3.5">
               <div>
@@ -534,7 +696,7 @@ export default function LoginPage() {
         )}
 
         {/* TAB 2: REGISTER */}
-        {mode === "register" && (
+        {accountRole === "user" && mode === "register" && (
           <form onSubmit={handleRegister} className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
