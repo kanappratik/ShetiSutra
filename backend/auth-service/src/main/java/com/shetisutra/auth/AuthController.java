@@ -80,16 +80,6 @@ public class AuthController {
     return auth.listDocuments();
   }
 
-  @GetMapping("/admin/farmers")
-  public List<Map<String, Object>> adminFarmers() {
-    return auth.listFarmersForAdmin();
-  }
-
-  @PostMapping("/admin/whatsapp-prepare")
-  public Map<String, Object> adminPrepareWhatsapp(@RequestBody AdminWhatsappPrepareRequest request) {
-    return auth.prepareAdminWhatsappDraft(request);
-  }
-
   @PostMapping("/documents")
   public Map<String, Object> saveDocument(@RequestBody DocumentSaveRequest request) {
     return auth.saveDocument(request);
@@ -167,12 +157,6 @@ public class AuthController {
       String message,
       List<String> channels,
       String lang) {}
-
-  public record AdminWhatsappPrepareRequest(
-      Long farmerId,
-      String category,
-      String lang,
-      String message) {}
 
   public record DocumentSaveRequest(
       String docType,

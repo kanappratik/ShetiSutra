@@ -82,7 +82,6 @@ export default function AutomationPage() {
   const [issueId, setIssueId] = useState<number | null>(null);
   const [issueNote, setIssueNote] = useState("");
   const [emailInput, setEmailInput] = useState(farmer?.email || "");
-  const [notifySms, setNotifySms] = useState(farmer?.notifySms ?? true);
   const [notifyEmail, setNotifyEmail] = useState(farmer?.notifyEmail ?? true);
   const [notifLogs, setNotifLogs] = useState<{ id: number; channel: string; category: string; message: string; status: string; providerInfo: string; createdAt: string }[]>([]);
   const [notifStatus, setNotifStatus] = useState("");
@@ -102,7 +101,6 @@ export default function AutomationPage() {
     setIrrigationMethod(farmer.irrigationMethod || "drip");
     setPlantingMethod(farmer.plantingMethod || "transplanting");
     setEmailInput(farmer.email || "");
-    setNotifySms(farmer.notifySms ?? true);
     setNotifyEmail(farmer.notifyEmail ?? true);
   }, [farmer]);
 
@@ -153,11 +151,11 @@ export default function AutomationPage() {
 
   const sendAlertUpdate = async () => {
     if (!token) return;
-    setNotifStatus("Sending SMS & Email update...");
+    setNotifStatus("Sending Email update...");
     try {
       await apiRequest("/api/auth/me", {
         method: "PUT",
-        body: JSON.stringify({ email: emailInput.trim() || null, notifySms, notifyEmail }),
+        body: JSON.stringify({ email: emailInput.trim() || null, notifyEmail }),
       });
       await refreshProfile();
       const res = await apiRequest<{ dispatches: { channel: string; status: string }[] }>("/api/auth/notifications/send-update", {
@@ -696,24 +694,24 @@ export default function AutomationPage() {
         </div>
       </section>
 
-      {/* Section 4: Farmer Phone SMS & Email Update Pipeline */}
+      {/* Section 4: Farmer Automated Email Update Pipeline */}
       <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-[#0D2414] dark:text-white">
-              4. Real Farmer Phone SMS &amp; Email Updates
+              4. Automated Farmer Email Updates
             </h2>
             <p className="text-xs text-[#36503e] dark:text-[#A7B9AC]">
-              Sends real crop stage, irrigation &amp; weather alerts directly to {farmer?.phone || "your phone"} and Email (sandbox queueing disabled; uses SMTP / Twilio in .env).
+              Sends localized Marathi, Hindi &amp; English crop stage, irrigation &amp; weather alerts directly to your Email inbox.
             </p>
           </div>
           <button type="button" onClick={sendAlertUpdate} className="btn-lime min-h-0 px-4 py-2 text-xs">
-            <MessageSquare className="h-3.5 w-3.5" />
-            Send Update Now (SMS + Email)
+            <Mail className="h-3.5 w-3.5" />
+            Send Email Update Now
           </button>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#A7B9AC]">Farmer Email</label>
             <div className="relative">
@@ -728,12 +726,8 @@ export default function AutomationPage() {
             </div>
           </div>
           <label className="flex items-center gap-2 rounded-md border border-[#d1e3d6] bg-[#f4f9f5] px-3.5 py-2 text-xs font-semibold dark:border-[#163621] dark:bg-[#070B08]">
-            <input type="checkbox" checked={notifySms} onChange={(e) => setNotifySms(e.target.checked)} />
-            SMS Updates ({farmer?.phone})
-          </label>
-          <label className="flex items-center gap-2 rounded-md border border-[#d1e3d6] bg-[#f4f9f5] px-3.5 py-2 text-xs font-semibold dark:border-[#163621] dark:bg-[#070B08]">
             <input type="checkbox" checked={notifyEmail} onChange={(e) => setNotifyEmail(e.target.checked)} />
-            Email Farm Alerts
+            Email Farm Alerts (Daily 7 AM IST)
           </label>
         </div>
 

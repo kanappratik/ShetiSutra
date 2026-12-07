@@ -13,7 +13,6 @@ import {
   ShoppingBag,
   GraduationCap,
   Landmark,
-  MessageSquare,
 } from "lucide-react";
 import { Lang, L10n, pickL10n } from "@/lib/i18n";
 
@@ -97,13 +96,6 @@ const TOOL_CATEGORIES: ToolCategory[] = [
         icon: Landmark,
         title: { en: "Government Schemes", hi: "सरकारी योजनाएँ", mr: "सरकारी योजना" },
         desc: { en: "PM-KISAN, PMFBY insurance & subsidies", hi: "पीएम-किसान, बीमा व सब्सिडी अलर्ट", mr: "पीएम-किसान, पीक विमा व अनुदान" },
-      },
-      {
-        id: "admin-whatsapp",
-        href: "/admin",
-        icon: MessageSquare,
-        title: { en: "Send WhatsApp Updates (+91 9359801972)", hi: "व्हाट्सएप अपडेट भेजें (+91 9359801972)", mr: "व्हॉट्सअ‍ॅप अपडेट पाठवा (+91 9359801972)" },
-        desc: { en: "Official ShetiSutra sender desk to message registered users", hi: "शेतीसूत्र (+91 9359801972) से किसानों को संदेश भेजें", mr: "शेतीसूत्र (+91 9359801972) कडून शेतकऱ्यांना अपडेट पाठवा" },
       },
     ],
   },

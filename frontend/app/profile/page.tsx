@@ -36,7 +36,6 @@ export default function ProfilePage() {
   const [plantingMethod, setPlantingMethod] = useState(farmer?.plantingMethod || "transplanting");
   const [cropVariety, setCropVariety] = useState(farmer?.cropVariety || "");
   const [sowingDate, setSowingDate] = useState(farmer?.sowingDate || "");
-  const [notifySms, setNotifySms] = useState(farmer?.notifySms ?? true);
   const [notifyEmail, setNotifyEmail] = useState(farmer?.notifyEmail ?? true);
 
   const [saving, setSaving] = useState(false);
@@ -64,7 +63,6 @@ export default function ProfilePage() {
     setPlantingMethod(farmer.plantingMethod || "transplanting");
     setCropVariety(farmer.cropVariety || "");
     setSowingDate(farmer.sowingDate || "");
-    setNotifySms(farmer.notifySms ?? true);
     setNotifyEmail(farmer.notifyEmail ?? true);
   }, [farmer, lang]);
 
@@ -118,7 +116,6 @@ export default function ProfilePage() {
           cropVariety,
           sowingDate: sowingDate || null,
           activeCrops: primaryCrop,
-          notifySms,
           notifyEmail,
         }),
       });
@@ -164,7 +161,7 @@ export default function ProfilePage() {
         <UserCheck className="mx-auto h-10 w-10 text-[#19C765]" />
         <h1 className="text-lg font-bold text-[#0D2414] dark:text-white">Farmer Profile &amp; Notifications</h1>
         <p className="text-xs text-[#36503e] dark:text-[#C4D6CA]">
-          Sign in or register an account to manage your farm details, OTP phone/email, and SMS/Email notifications.
+          Sign in or register an account to manage your farm details, OTP login, and Email notifications.
         </p>
         <Link href="/login" className="btn-lime w-full">Sign In / Register</Link>
       </div>
@@ -300,10 +297,6 @@ export default function ProfilePage() {
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <label className="flex items-center gap-2 rounded-sm border border-[#c8ded0] bg-[#f4f8f5] px-3 py-2 text-xs font-semibold dark:border-[#164028] dark:bg-[#000000]">
-              <input type="checkbox" checked={notifySms} onChange={(e) => setNotifySms(e.target.checked)} />
-              SMS Notifications
-            </label>
-            <label className="flex items-center gap-2 rounded-sm border border-[#c8ded0] bg-[#f4f8f5] px-3 py-2 text-xs font-semibold dark:border-[#164028] dark:bg-[#000000]">
               <input type="checkbox" checked={notifyEmail} onChange={(e) => setNotifyEmail(e.target.checked)} />
               Email Notifications
             </label>
@@ -355,10 +348,10 @@ export default function ProfilePage() {
             />
             <button type="button" onClick={sendUpdate} disabled={saving} className="btn-primary w-full text-xs">
               <Mail className="h-3.5 w-3.5" />
-              Send Email / SMS Alert
+              Send Email Alert
             </button>
             <p className="text-[11px] text-[#789582]">
-              Live Email HTML notifications work immediately. Official WhatsApp updates from ShetiSutra (+91 9359801972) are sent from the Admin WhatsApp Desk.
+              Instant multilingual HTML Email alerts (Marathi / Hindi / English) are delivered straight to your registered inbox.
             </p>
           </div>
 

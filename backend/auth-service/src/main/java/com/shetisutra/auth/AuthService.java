@@ -3,8 +3,6 @@ package com.shetisutra.auth;
 import com.shetisutra.common.ApiException;
 import com.shetisutra.common.CurrentUser;
 import com.shetisutra.common.JwtService;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -113,9 +111,6 @@ public class AuthService {
     };
     CompletableFuture.runAsync(() -> {
       try {
-        if (dispatcher.hasLiveSmsProvider() && Boolean.TRUE.equals(saved.getNotifySms())) {
-          dispatcher.sendSms(saved.getId(), saved.getPhone(), "WELCOME", welcomeMsg);
-        }
         if (dispatcher.hasLiveEmailProvider() && Boolean.TRUE.equals(saved.getNotifyEmail()) && saved.getEmail() != null) {
           dispatcher.sendRichEmail(
               saved.getId(),
@@ -223,9 +218,6 @@ public class AuthService {
       case "hi" -> "आपके शेतीसूत्र खाते का पासवर्ड अभी अपडेट किया गया है। यदि यह आपने नहीं किया है, तो तुरंत पासवर्ड रीसेट करें।";
       default -> "Your ShetiSutra account password was just updated. If this was not you, reset your password immediately.";
     };
-    if (dispatcher.hasLiveSmsProvider()) {
-      dispatcher.sendSms(farmer.getId(), farmer.getPhone(), "SECURITY", secMsg);
-    }
     if (dispatcher.hasLiveEmailProvider() && farmer.getEmail() != null) {
       dispatcher.sendRichEmail(
           farmer.getId(),
@@ -250,12 +242,11 @@ public class AuthService {
     String lang = blankToNull(reqLang) != null
         ? NotificationDispatcher.normalizeLang(reqLang)
         : NotificationDispatcher.normalizeLang(farmer.getLanguage());
-    boolean canSms = dispatcher.hasLiveSmsProvider();
     boolean canEmail = dispatcher.hasLiveEmailProvider() && targetEmail != null;
-    if (!canSms && !canEmail) {
+    if (!canEmail) {
       throw new ApiException(
           HttpStatus.SERVICE_UNAVAILABLE,
-          "Live SMS/Email OTP delivery is not configured yet. Configure SMTP_USERNAME & SMTP_PASSWORD (Gmail App Password) or Twilio credentials in .env, or log in with Password.");
+          "Live Email OTP delivery is not configured yet. Configure SMTP_USERNAME & SMTP_PASSWORD (Gmail App Password) in .env, or log in with Password.");
     }
 
     String keyPhone = farmer.getPhone();
@@ -292,11 +283,6 @@ public class AuthService {
       case "hi" -> (isReset ? "शेतीसूत्र पासवर्ड रीसेट OTP: " : "शेतीसूत्र लॉगिन OTP: ") + otp;
       default -> "ShetiSutra " + (isReset ? "Password Reset" : "Sign-In") + " OTP: " + otp;
     };
-    String smsText = switch (lang) {
-      case "mr" -> "शेतीसूत्र " + (isReset ? "पासवर्ड रीसेट" : "लॉगिन") + " OTP: " + otp + " (५ मिनिटे वैध).";
-      case "hi" -> "शेतीसूत्र " + (isReset ? "पासवर्ड रीसेट" : "लॉगिन") + " OTP: " + otp + " (5 मिनट मान्य).";
-      default -> "ShetiSutra " + (isReset ? "Password Reset" : "Sign-In") + " OTP: " + otp + " (valid for 5 min).";
-    };
     String emailBody = switch (lang) {
       case "mr" -> "तुमचा शेतीसूत्र " + (isReset ? "पासवर्ड रीसेट" : "लॉगिन") + " पडताळणी कोड (OTP) खाली दिला आहे.\n"
           + "हा कोड पुढील ५ मिनिटांसाठी वैध आहे.";
@@ -307,37 +293,23 @@ public class AuthService {
     };
 
     List<String> channels = new ArrayList<>();
-    boolean liveSent = false;
-
-    if (canSms) {
-      NotificationLog smsLog = dispatcher.sendSms(farmer.getId(), keyPhone, purpose, smsText);
-      channels.add("SMS (" + smsLog.getStatus() + ")");
-      if ("SENT_LIVE".equals(smsLog.getStatus())) {
-        liveSent = true;
-      }
-    }
-
-    if (canEmail) {
-      NotificationLog emailLog = dispatcher.sendRichEmail(
-          farmer.getId(),
-          targetEmail,
-          purpose,
-          otpSubject,
-          emailBody,
-          lang,
-          otp,
-          null,
-          farmer.getName());
-      channels.add("EMAIL (" + emailLog.getStatus() + ")");
-      if ("SENT_LIVE".equals(emailLog.getStatus())) {
-        liveSent = true;
-      }
-    }
+    NotificationLog emailLog = dispatcher.sendRichEmail(
+        farmer.getId(),
+        targetEmail,
+        purpose,
+        otpSubject,
+        emailBody,
+        lang,
+        otp,
+        null,
+        farmer.getName());
+    channels.add("EMAIL (" + emailLog.getStatus() + ")");
+    boolean liveSent = "SENT_LIVE".equals(emailLog.getStatus());
 
     if (!liveSent) {
       throw new ApiException(
           HttpStatus.BAD_GATEWAY,
-          "OTP delivery failed via configured provider (" + String.join(", ", channels) + "). Check SMTP/Twilio credentials.");
+          "OTP Email delivery failed (" + String.join(", ", channels) + "). Check SMTP credentials in .env.");
     }
 
     Map<String, Object> out = new LinkedHashMap<>();
@@ -347,12 +319,9 @@ public class AuthService {
     out.put("email", maskEmail(targetEmail));
     out.put("expiresInSeconds", OTP_TTL.toSeconds());
     out.put("channels", channels);
-    out.put("smsConfigured", dispatcher.hasLiveSmsProvider());
     out.put("emailConfigured", dispatcher.hasLiveEmailProvider());
     out.put("deliveryMode", "LIVE");
-    if (!canSms && canEmail) {
-      out.put("notice", "OTP delivered to your Gmail inbox (" + maskEmail(targetEmail) + "). Mobile SMS requires TWILIO_FROM_NUMBER in .env.");
-    }
+    out.put("notice", "OTP delivered to your email inbox (" + maskEmail(targetEmail) + ").");
     return out;
   }
 
@@ -405,7 +374,7 @@ public class AuthService {
     return farmers.findByPhone(digits.isEmpty() ? trimmed : digits);
   }
 
-  /** Sends an SMS + localized Email farm update to the logged-in farmer and stores delivery receipts in Postgres. */
+  /** Sends a localized Email farm update to the logged-in farmer and stores delivery receipts in Postgres. */
   public Map<String, Object> sendFarmUpdate(AuthController.SendUpdateRequest req) {
     Farmer farmer = required();
     String category = blankToNull(req.category()) != null ? req.category().trim().toUpperCase() : "FARM_UPDATE";
@@ -427,63 +396,38 @@ public class AuthService {
         ? req.message().trim()
         : localizedDailyAdviceText(farmer, lang);
 
-    List<String> requested = req.channels() == null || req.channels().isEmpty()
-        ? List.of("SMS", "WHATSAPP", "EMAIL")
-        : req.channels().stream().map(String::toUpperCase).toList();
-
-    boolean wantSms = requested.contains("SMS") && Boolean.TRUE.equals(farmer.getNotifySms());
-    boolean wantWhatsapp = requested.contains("WHATSAPP") && Boolean.TRUE.equals(farmer.getNotifySms());
-    boolean wantEmail = requested.contains("EMAIL") && Boolean.TRUE.equals(farmer.getNotifyEmail()) && farmer.getEmail() != null;
-    if (!wantSms && !wantWhatsapp && !wantEmail) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Enable SMS or Email updates (and add a valid email) in your alert settings.");
+    if (!Boolean.TRUE.equals(farmer.getNotifyEmail()) || farmer.getEmail() == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Enable Email updates and save a valid email address in your Profile alert settings.");
     }
 
-    boolean canLiveSms = wantSms && dispatcher.hasLiveSmsProvider();
-    boolean canLiveWhatsapp = wantWhatsapp && dispatcher.hasLiveWhatsappProvider();
-    boolean canLiveEmail = wantEmail && dispatcher.hasLiveEmailProvider();
-    if (!canLiveSms && !canLiveWhatsapp && !canLiveEmail) {
+    if (!dispatcher.hasLiveEmailProvider()) {
       throw new ApiException(
           HttpStatus.SERVICE_UNAVAILABLE,
-          "Live SMS/WhatsApp push requires TWILIO_FROM_NUMBER or TWILIO_WHATSAPP_FROM in .env, or enable Email alerts (Gmail SMTP is active).");
+          "Live Email service requires SMTP credentials in .env.");
     }
 
     List<Map<String, Object>> results = new ArrayList<>();
-    if (canLiveSms) {
-      NotificationLog sms = dispatcher.sendSms(farmer.getId(), farmer.getPhone(), category, message);
-      results.add(logView(sms));
-    }
-    if (canLiveWhatsapp) {
-      NotificationLog wa = dispatcher.sendWhatsapp(farmer.getId(), farmer.getPhone(), category, message);
-      results.add(logView(wa));
-    }
-    if (canLiveEmail) {
-      NotificationLog email = dispatcher.sendRichEmail(
-          farmer.getId(),
-          farmer.getEmail(),
-          category,
-          subject,
-          message,
-          lang,
-          null,
-          farmSummaryMap(farmer, lang),
-          farmer.getName());
-      results.add(logView(email));
-    }
+    NotificationLog email = dispatcher.sendRichEmail(
+        farmer.getId(),
+        farmer.getEmail(),
+        category,
+        subject,
+        message,
+        lang,
+        null,
+        farmSummaryMap(farmer, lang),
+        farmer.getName());
+    results.add(logView(email));
 
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("ok", true);
     out.put("language", lang);
-    out.put("liveSmsConfigured", dispatcher.hasLiveSmsProvider());
-    out.put("liveWhatsappConfigured", dispatcher.hasLiveWhatsappProvider());
-    out.put("liveEmailConfigured", dispatcher.hasLiveEmailProvider());
-    if (!dispatcher.hasLiveSmsProvider() && !dispatcher.hasLiveWhatsappProvider()) {
-      out.put("notice", "Sent via Email. For direct Twilio SMS/WhatsApp push, set TWILIO_FROM_NUMBER or TWILIO_WHATSAPP_FROM in .env — or click 'Send via WhatsApp App' right here.");
-    }
+    out.put("liveEmailConfigured", true);
     out.put("dispatches", results);
     return out;
   }
 
-  /** Automated daily farm morning digest at 07:00 AM IST guarded by Redis lock across scaled replicas. */
+  /** Automated daily farm morning email digest at 07:00 AM IST guarded by Redis lock across scaled replicas. */
   @Scheduled(cron = "0 0 7 * * *", zone = "Asia/Kolkata")
   public void sendScheduledDailyFarmAlerts() {
     String lockKey = "sched:daily-farm-alert:" + LocalDate.now();
@@ -496,7 +440,7 @@ public class AuthService {
       return;
     }
 
-    if (!dispatcher.hasLiveEmailProvider() && !dispatcher.hasLiveSmsProvider()) {
+    if (!dispatcher.hasLiveEmailProvider()) {
       return;
     }
 
@@ -512,7 +456,7 @@ public class AuthService {
       String body = localizedDailyAdviceText(farmer, lang);
       CompletableFuture.runAsync(() -> {
         try {
-          if (dispatcher.hasLiveEmailProvider() && Boolean.TRUE.equals(farmer.getNotifyEmail()) && farmer.getEmail() != null) {
+          if (Boolean.TRUE.equals(farmer.getNotifyEmail()) && farmer.getEmail() != null) {
             dispatcher.sendRichEmail(
                 farmer.getId(),
                 farmer.getEmail(),
@@ -523,9 +467,6 @@ public class AuthService {
                 null,
                 farmSummaryMap(farmer, lang),
                 farmer.getName());
-          }
-          if (dispatcher.hasLiveSmsProvider() && Boolean.TRUE.equals(farmer.getNotifySms())) {
-            dispatcher.sendSms(farmer.getId(), farmer.getPhone(), "AUTO_DAILY", body);
           }
         } catch (Exception ignored) {
         }
@@ -621,85 +562,6 @@ public class AuthService {
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Document not found"));
     farmerDocs.delete(doc);
     return Map.of("deleted", true, "id", id);
-  }
-
-  /** Lists registered farmers with non-sensitive profile & phone metadata for Admin WhatsApp preparation. */
-  public List<Map<String, Object>> listFarmersForAdmin() {
-    required();
-    return farmers.findAll().stream()
-        .sorted((a, b) -> Long.compare(b.getId(), a.getId()))
-        .map(f -> {
-          Map<String, Object> m = new LinkedHashMap<>();
-          m.put("id", f.getId());
-          m.put("name", f.getName());
-          m.put("phone", f.getPhone());
-          m.put("district", f.getDistrict());
-          m.put("village", f.getVillage());
-          m.put("state", f.getState());
-          m.put("primaryCrop", f.getPrimaryCrop());
-          m.put("farmAreaAcres", f.getFarmAreaAcres());
-          m.put("language", f.getLanguage());
-          return m;
-        })
-        .toList();
-  }
-
-  /**
-   * Prepares a Click-to-Chat WhatsApp URL for a registered farmer without auto-sending.
-   * Explicitly records status PREPARED_NOT_SENT because delivery only happens if admin sends in WhatsApp.
-   */
-  public Map<String, Object> prepareAdminWhatsappDraft(AuthController.AdminWhatsappPrepareRequest req) {
-    Farmer operator = required();
-    if (req == null || req.farmerId() == null) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Please select a registered farmer.");
-    }
-    Farmer target = farmers.findById(req.farmerId())
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Selected farmer was not found."));
-    String cleanMessage = blankToNull(req.message());
-    if (cleanMessage == null) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Message text cannot be empty.");
-    }
-    String rawDigits = target.getPhone() == null ? "" : target.getPhone().replaceAll("\\D", "");
-    if (rawDigits.length() < 10) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Selected farmer does not have a valid 10-digit mobile number.");
-    }
-    String waDigits = rawDigits.length() == 10 ? "91" + rawDigits : rawDigits;
-    String encoded = URLEncoder.encode(cleanMessage, StandardCharsets.UTF_8).replace("+", "%20");
-    String preparedUrl = "https://wa.me/" + waDigits + "?text=" + encoded;
-
-    String cleanCategory = blankToNull(req.category()) != null ? req.category().trim().toUpperCase() : "FARM_UPDATE";
-    if (cleanCategory.length() > 30) {
-      cleanCategory = cleanCategory.substring(0, 30);
-    }
-    String lang = NotificationDispatcher.normalizeLang(
-        blankToNull(req.lang()) != null ? req.lang() : target.getLanguage());
-
-    NotificationLog log = new NotificationLog();
-    log.setFarmerId(target.getId());
-    log.setPhone(target.getPhone());
-    log.setChannel("WHATSAPP");
-    log.setCategory(cleanCategory);
-    log.setSubject("Admin Draft (Not Delivered)");
-    log.setMessage(cleanMessage);
-    log.setStatus("PREPARED_NOT_SENT");
-    log.setProviderInfo("Click-to-Chat draft prepared by farmer #" + operator.getId());
-    NotificationLog saved = logs.save(log);
-
-    Map<String, Object> out = new LinkedHashMap<>();
-    out.put("ok", true);
-    out.put("logId", saved.getId());
-    out.put("farmerId", target.getId());
-    out.put("farmerName", target.getName());
-    out.put("phone", target.getPhone());
-    out.put("whatsappDigits", waDigits);
-    out.put("category", cleanCategory);
-    out.put("language", lang);
-    out.put("message", cleanMessage);
-    out.put("preparedUrl", preparedUrl);
-    out.put("delivered", false);
-    out.put("status", "PREPARED_NOT_SENT");
-    out.put("warning", "Draft prepared ONLY. This message is NOT delivered until you press Send inside WhatsApp.");
-    return out;
   }
 
   private String localizedDailyAdviceText(Farmer farmer, String lang) {

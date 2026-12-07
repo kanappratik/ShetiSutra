@@ -194,7 +194,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }}
                 className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#c3d9c9] bg-white text-[#0D2414] transition hover:border-[#19C765] dark:border-[#164028] dark:bg-[#070B08] dark:text-[#A5F02F]"
                 aria-label="Open Notifications Panel"
-                title="Notifications (SMS / Email / OTP)"
+                title="Notifications (Email Alerts & OTP)"
               >
                 <Bell className="h-4 w-4" />
                 {notifs.length > 0 && (

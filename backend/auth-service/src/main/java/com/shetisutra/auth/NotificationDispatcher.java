@@ -1,16 +1,8 @@
 package com.shetisutra.auth;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.mail.internet.MimeMessage;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDate;
-import java.util.Base64;
 import java.util.Map;
 import java.util.Properties;
 import org.slf4j.Logger;
@@ -21,28 +13,20 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
 /**
- * Dispatches SMS (Twilio / HTTP SMS webhook) and richly formatted multilingual HTML SMTP Emails
- * (Marathi / Hindi / English), recording every delivery attempt in PostgreSQL notification_logs.
+ * Dispatches richly formatted multilingual HTML SMTP Emails (Marathi / Hindi / English),
+ * recording every delivery attempt in PostgreSQL notification_logs.
  */
 @Service
 public class NotificationDispatcher {
   private static final Logger log = LoggerFactory.getLogger(NotificationDispatcher.class);
 
   private final NotificationLogRepository logs;
-  private final ObjectMapper mapper = new ObjectMapper();
-  private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
   private final String smtpHost;
   private final int smtpPort;
   private final String smtpUsername;
   private final String smtpPassword;
   private final String smtpFrom;
-  private final String smsWebhookUrl;
-  private final String smsApiKey;
-  private final String twilioSid;
-  private final String twilioToken;
-  private final String twilioFrom;
-  private final String twilioWhatsappFrom;
 
   public NotificationDispatcher(
       NotificationLogRepository logs,
@@ -50,135 +34,17 @@ public class NotificationDispatcher {
       @Value("${shetisutra.notifications.smtp-port:587}") int smtpPort,
       @Value("${shetisutra.notifications.smtp-username:}") String smtpUsername,
       @Value("${shetisutra.notifications.smtp-password:}") String smtpPassword,
-      @Value("${shetisutra.notifications.smtp-from:alerts@shetisutra.in}") String smtpFrom,
-      @Value("${shetisutra.notifications.sms-webhook-url:}") String smsWebhookUrl,
-      @Value("${shetisutra.notifications.sms-api-key:}") String smsApiKey,
-      @Value("${shetisutra.notifications.twilio-sid:}") String twilioSid,
-      @Value("${shetisutra.notifications.twilio-token:}") String twilioToken,
-      @Value("${shetisutra.notifications.twilio-from:}") String twilioFrom,
-      @Value("${shetisutra.notifications.twilio-whatsapp-from:}") String twilioWhatsappFrom) {
+      @Value("${shetisutra.notifications.smtp-from:alerts@shetisutra.in}") String smtpFrom) {
     this.logs = logs;
     this.smtpHost = smtpHost == null ? "" : smtpHost.trim();
     this.smtpPort = smtpPort;
     this.smtpUsername = smtpUsername == null ? "" : smtpUsername.trim();
     this.smtpPassword = smtpPassword == null ? "" : smtpPassword.trim();
     this.smtpFrom = smtpFrom == null || smtpFrom.isBlank() ? "alerts@shetisutra.in" : smtpFrom.trim();
-    this.smsWebhookUrl = smsWebhookUrl == null ? "" : smsWebhookUrl.trim();
-    this.smsApiKey = smsApiKey == null ? "" : smsApiKey.trim();
-    this.twilioSid = twilioSid == null ? "" : twilioSid.trim();
-    this.twilioToken = twilioToken == null ? "" : twilioToken.trim();
-    this.twilioFrom = twilioFrom == null ? "" : twilioFrom.trim();
-    this.twilioWhatsappFrom = twilioWhatsappFrom == null ? "" : twilioWhatsappFrom.trim();
-  }
-
-  public boolean hasLiveSmsProvider() {
-    return (!twilioSid.isEmpty() && !twilioToken.isEmpty() && !twilioFrom.isEmpty()) || !smsWebhookUrl.isEmpty();
-  }
-
-  public boolean hasLiveWhatsappProvider() {
-    return !twilioSid.isEmpty() && !twilioToken.isEmpty() && !twilioWhatsappFrom.isEmpty();
   }
 
   public boolean hasLiveEmailProvider() {
     return !smtpHost.isEmpty() && !smtpUsername.isEmpty() && !smtpPassword.isEmpty();
-  }
-
-  public NotificationLog sendWhatsapp(Long farmerId, String phone, String category, String message) {
-    NotificationLog entry = new NotificationLog();
-    entry.setFarmerId(farmerId);
-    entry.setPhone(phone);
-    entry.setChannel("WHATSAPP");
-    entry.setCategory(category);
-    entry.setMessage(message);
-
-    String normalized = phone.startsWith("+") ? phone : "+91" + phone;
-    try {
-      if (hasLiveWhatsappProvider()) {
-        String fromWa = twilioWhatsappFrom.startsWith("whatsapp:") ? twilioWhatsappFrom : "whatsapp:" + twilioWhatsappFrom;
-        String toWa = normalized.startsWith("whatsapp:") ? normalized : "whatsapp:" + normalized;
-        String form = "To=" + urlEnc(toWa) + "&From=" + urlEnc(fromWa) + "&Body=" + urlEnc(message);
-        String basic = Base64.getEncoder().encodeToString((twilioSid + ":" + twilioToken).getBytes(StandardCharsets.UTF_8));
-        HttpRequest req = HttpRequest.newBuilder()
-            .uri(URI.create("https://api.twilio.com/2010-04-01/Accounts/" + twilioSid + "/Messages.json"))
-            .header("Authorization", "Basic " + basic)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .timeout(Duration.ofSeconds(10))
-            .POST(HttpRequest.BodyPublishers.ofString(form))
-            .build();
-        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
-          entry.setStatus("SENT_LIVE");
-          entry.setProviderInfo("Twilio WhatsApp (" + resp.statusCode() + ")");
-        } else {
-          entry.setStatus("FAILED");
-          entry.setProviderInfo("Twilio WA HTTP " + resp.statusCode());
-        }
-      } else {
-        entry.setStatus("FAILED");
-        entry.setProviderInfo("WhatsApp server push requires TWILIO_WHATSAPP_FROM (e.g. whatsapp:+14155238886) in .env");
-      }
-    } catch (Exception ex) {
-      entry.setStatus("FAILED");
-      entry.setProviderInfo("WhatsApp error: " + ex.getMessage());
-    }
-    return logs.save(entry);
-  }
-
-  public NotificationLog sendSms(Long farmerId, String phone, String category, String message) {
-    NotificationLog entry = new NotificationLog();
-    entry.setFarmerId(farmerId);
-    entry.setPhone(phone);
-    entry.setChannel("SMS");
-    entry.setCategory(category);
-    entry.setMessage(message);
-
-    String normalized = phone.startsWith("+") ? phone : "+91" + phone;
-
-    try {
-      if (!twilioSid.isEmpty() && !twilioToken.isEmpty() && !twilioFrom.isEmpty()) {
-        String form = "To=" + urlEnc(normalized)
-            + "&From=" + urlEnc(twilioFrom)
-            + "&Body=" + urlEnc(message);
-        String basic = Base64.getEncoder().encodeToString((twilioSid + ":" + twilioToken).getBytes(StandardCharsets.UTF_8));
-        HttpRequest req = HttpRequest.newBuilder()
-            .uri(URI.create("https://api.twilio.com/2010-04-01/Accounts/" + twilioSid + "/Messages.json"))
-            .header("Authorization", "Basic " + basic)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .timeout(Duration.ofSeconds(10))
-            .POST(HttpRequest.BodyPublishers.ofString(form))
-            .build();
-        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
-          entry.setStatus("SENT_LIVE");
-          entry.setProviderInfo("Twilio SMS (" + resp.statusCode() + ")");
-        } else {
-          entry.setStatus("FAILED");
-          entry.setProviderInfo("Twilio HTTP " + resp.statusCode());
-        }
-      } else if (!smsWebhookUrl.isEmpty()) {
-        String json = mapper.writeValueAsString(Map.of("phone", normalized, "category", category, "message", message));
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-            .uri(URI.create(smsWebhookUrl))
-            .header("Content-Type", "application/json")
-            .timeout(Duration.ofSeconds(10))
-            .POST(HttpRequest.BodyPublishers.ofString(json));
-        if (!smsApiKey.isEmpty()) {
-          builder.header("Authorization", "Bearer " + smsApiKey);
-        }
-        HttpResponse<String> resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-        entry.setStatus(resp.statusCode() >= 200 && resp.statusCode() < 300 ? "SENT_LIVE" : "FAILED");
-        entry.setProviderInfo("SMS Webhook HTTP " + resp.statusCode());
-      } else {
-        entry.setStatus("FAILED");
-        entry.setProviderInfo("Live SMS requires TWILIO_FROM_NUMBER or SMS_WEBHOOK_URL in .env");
-        log.warn("[SMS NOT SENT] Live SMS provider not configured for to={} cat={}", normalized, category);
-      }
-    } catch (Exception ex) {
-      entry.setStatus("FAILED");
-      entry.setProviderInfo("SMS error: " + ex.getMessage());
-      log.warn("SMS send failed for {}: {}", normalized, ex.getMessage());
-    }
-    return logs.save(entry);
   }
 
   public NotificationLog sendEmail(Long farmerId, String email, String category, String subject, String message) {
@@ -375,9 +241,5 @@ public class NotificationDispatcher {
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
         .replace("'", "&#39;");
-  }
-
-  private static String urlEnc(String v) {
-    return URLEncoder.encode(v, StandardCharsets.UTF_8);
   }
 }

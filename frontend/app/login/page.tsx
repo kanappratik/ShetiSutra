@@ -135,7 +135,7 @@ export default function LoginPage() {
           soilType,
           irrigationMethod,
           sowingDate: sowingDate || null,
-          notifySms: true,
+          notifySms: false,
           notifyEmail: true,
         }),
       });

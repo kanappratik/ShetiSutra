@@ -17,7 +17,6 @@ export interface FarmerProfile {
   name: string;
   phone: string;
   email?: string | null;
-  notifySms?: boolean;
   notifyEmail?: boolean;
   language: "mr" | "hi" | "en";
   state?: string;
