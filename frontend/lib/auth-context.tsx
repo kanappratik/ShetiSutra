@@ -12,28 +12,34 @@ import {
 import { Lang } from "./i18n";
 import { flushOutbox, getOutbox } from "./offline";
 
+export type ThemeMode = "light" | "dark";
+
 interface AuthContextValue {
   farmer: FarmerProfile | null;
   token: string | null;
   lang: Lang;
+  theme: ThemeMode;
   online: boolean;
   pendingCount: number;
   ready: boolean;
   setLang: (lang: Lang) => void;
+  toggleTheme: () => void;
   setSession: (token: string, farmer: FarmerProfile) => void;
   logout: () => void;
   refreshProfile: () => Promise<void>;
   refreshPending: () => void;
-  syncNow: () => Promise<{ synced: number; failed: number }>;
+  syncNow: () => Promise<{ synced: number; failed: number; errors: string[] }>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 const LANG_KEY = "shetisutra_lang";
+const THEME_KEY = "shetisutra_theme";
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [farmer, setFarmer] = useState<FarmerProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [lang, setLangState] = useState<Lang>("mr");
+  const [theme, setTheme] = useState<ThemeMode>("dark");
   const [online, setOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const [ready, setReady] = useState(false);
@@ -54,9 +60,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const storedToken = getStoredToken();
     const storedFarmer = getStoredFarmer();
     const storedLang = (localStorage.getItem(LANG_KEY) as Lang | null) || storedFarmer?.language || "mr";
+    const storedTheme = (localStorage.getItem(THEME_KEY) as ThemeMode | null) || "dark";
+
     setToken(storedToken);
     setFarmer(storedFarmer);
     setLangState(storedLang);
+    setTheme(storedTheme);
+    document.documentElement.classList.toggle("dark", storedTheme === "dark");
+
     setOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
     refreshPending();
     setReady(true);
@@ -65,14 +76,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
 
+    if (storedToken) {
+      apiRequest<FarmerProfile>("/api/auth/me", { cacheKey: "profile" })
+        .then((profile) => {
+          setStoredAuth(storedToken, profile);
+          setFarmer(profile);
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : "";
+          if (msg.includes("401") || msg.includes("404") || msg.toLowerCase().includes("not found") || msg.toLowerCase().includes("sign in")) {
+            clearStoredAuth();
+            setToken(null);
+            setFarmer(null);
+          }
+        });
+    }
+
+    const handleAuthExpired = () => {
+      setToken(null);
+      setFarmer(null);
+    };
     const handleOnline = () => {
       setOnline(true);
       syncNow().catch(() => undefined);
     };
     const handleOffline = () => setOnline(false);
+    window.addEventListener("shetisutra:auth-expired", handleAuthExpired);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     return () => {
+      window.removeEventListener("shetisutra:auth-expired", handleAuthExpired);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
@@ -83,6 +116,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== "undefined") {
       localStorage.setItem(LANG_KEY, next);
     }
+    const activeToken = getStoredToken();
+    if (activeToken) {
+      apiRequest<FarmerProfile>("/api/auth/me", {
+        method: "PUT",
+        body: JSON.stringify({ language: next }),
+      })
+        .then((updated) => {
+          setStoredAuth(activeToken, updated);
+          setFarmer(updated);
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === "light" ? "dark" : "light";
+      if (typeof window !== "undefined") {
+        localStorage.setItem(THEME_KEY, next);
+        document.documentElement.classList.toggle("dark", next === "dark");
+      }
+      return next;
+    });
   };
 
   const setSession = (nextToken: string, nextFarmer: FarmerProfile) => {
@@ -118,10 +174,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         farmer,
         token,
         lang,
+        theme,
         online,
         pendingCount,
         ready,
         setLang,
+        toggleTheme,
         setSession,
         logout,
         refreshProfile,

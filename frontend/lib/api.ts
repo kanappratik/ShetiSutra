@@ -1,7 +1,13 @@
 import { enqueueOutbox, loadSnapshot, saveSnapshot } from "./offline";
 
 export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8080";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "";
+
+/** Same-origin routing in the browser prevents cross-port CORS & Failed-to-fetch drops. */
+export function getApiBase(): string {
+  if (typeof window === "undefined") return API_BASE || "http://gateway:8080";
+  return "";
+}
 
 const TOKEN_KEY = "shetisutra_token";
 const FARMER_KEY = "shetisutra_farmer";
@@ -10,6 +16,9 @@ export interface FarmerProfile {
   id: number;
   name: string;
   phone: string;
+  email?: string | null;
+  notifySms?: boolean;
+  notifyEmail?: boolean;
   language: "mr" | "hi" | "en";
   state?: string;
   district?: string;
@@ -18,6 +27,36 @@ export interface FarmerProfile {
   longitude?: number;
   farmAreaAcres?: number;
   primaryCrop?: string;
+  soilType?: string;
+  irrigationMethod?: string;
+  waterSource?: string;
+  plantingMethod?: string;
+  cropVariety?: string;
+  sowingDate?: string | null;
+  activeCrops?: string;
+  boundaryGeoJson?: string | null;
+  aadhaarMasked?: string | null;
+  panMasked?: string | null;
+  surveyOrGatNumber?: string | null;
+  bankIfsc?: string | null;
+  bankAccountMasked?: string | null;
+}
+
+export interface FarmerDoc {
+  id: number;
+  docType: string;
+  fileName: string;
+  aadhaarMasked?: string | null;
+  panMasked?: string | null;
+  surveyOrGatNumber?: string | null;
+  bankIfsc?: string | null;
+  bankAccountMasked?: string | null;
+  landArea?: string | null;
+  holderName?: string | null;
+  rawSnippet?: string | null;
+  previewDataUrl?: string | null;
+  verifiedByOcr?: boolean;
+  createdAt: string;
 }
 
 export function getStoredToken(): string | null {
@@ -60,15 +99,49 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
+  const url = `${getApiBase()}${path}`;
   try {
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers,
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, { ...options, headers });
+      if (response.status >= 502 && response.status <= 504) {
+        await new Promise((r) => setTimeout(r, 600));
+        response = await fetch(url, { ...options, headers });
+      }
+    } catch (firstErr) {
+      // Single automatic retry on transient connection resets during container warmup
+      await new Promise((r) => setTimeout(r, 400));
+      response = await fetch(url, { ...options, headers });
+      void firstErr;
+    }
     const text = await response.text();
-    const payload = text ? JSON.parse(text) : {};
+    const isHtmlError = /^\s*</.test(text) && /<html|<title|<body/i.test(text);
+    let payload: Record<string, unknown> = {};
+    try {
+      payload = text && !isHtmlError ? (JSON.parse(text) as Record<string, unknown>) : {};
+    } catch {
+      payload = text && !isHtmlError ? { error: text } : {};
+    }
     if (!response.ok) {
-      throw new Error(payload.error || payload.detail || `Request failed (${response.status})`);
+      if (
+        response.status === 401 &&
+        token &&
+        !path.startsWith("/api/auth/login") &&
+        !path.startsWith("/api/auth/register") &&
+        !path.startsWith("/api/auth/otp") &&
+        !path.startsWith("/api/auth/forgot-password") &&
+        typeof window !== "undefined"
+      ) {
+        clearStoredAuth();
+        window.dispatchEvent(new CustomEvent("shetisutra:auth-expired"));
+      }
+      const friendlyFallback =
+        isHtmlError || response.status >= 502
+          ? "Server is warming up or busy right now — please wait a few seconds and retry."
+          : `Request failed (${response.status})`;
+      throw new Error(
+        String(payload.error || payload.detail || payload.message || friendlyFallback)
+      );
     }
     if (options.cacheKey) {
       saveSnapshot(options.cacheKey, payload);
@@ -87,7 +160,7 @@ export async function apiRequest<T>(
 
 export async function mutateWithOfflineQueue<T>(
   endpoint: string,
-  method: "POST" | "PUT",
+  method: "POST" | "PUT" | "DELETE",
   body: Record<string, unknown>,
   label: string
 ): Promise<{ queued: boolean; data?: T }> {

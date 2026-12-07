@@ -6,6 +6,8 @@ import com.shetisutra.common.ApiException;
 import com.shetisutra.common.CurrentUser;
 import com.shetisutra.common.L10n;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,7 +21,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class SchemesService {
-  private static final String CACHE_KEY = "schemes:catalog:v1";
+  private static final String CACHE_KEY = "schemes:catalog:v2";
   private final SchemeRepository schemes;
   private final SavedSchemeRepository saved;
   private final StringRedisTemplate redis;
@@ -60,6 +62,29 @@ public class SchemesService {
       }
     }
     return out;
+  }
+
+  public List<Map<String, Object>> deadlineAlerts() {
+    LocalDate today = LocalDate.now();
+    List<Map<String, Object>> alerts = new ArrayList<>();
+    for (Scheme scheme : loadCatalog()) {
+      if (scheme.getDeadline() != null && !scheme.getDeadline().isBefore(today)) {
+        long daysLeft = ChronoUnit.DAYS.between(today, scheme.getDeadline());
+        if (daysLeft <= 60) {
+          Map<String, Object> row = new LinkedHashMap<>();
+          row.put("schemeId", scheme.getId());
+          row.put("code", scheme.getCode());
+          row.put("title", L10n.of(scheme.getTitleEn(), scheme.getTitleHi(), scheme.getTitleMr()));
+          row.put("deadline", scheme.getDeadline().toString());
+          row.put("daysLeft", daysLeft);
+          row.put("note", L10n.of(
+              scheme.getDeadlineNoteEn(), scheme.getDeadlineNoteHi(), scheme.getDeadlineNoteMr()));
+          row.put("link", scheme.getLink());
+          alerts.add(row);
+        }
+      }
+    }
+    return alerts;
   }
 
   public Map<String, Object> save(long schemeId) {
@@ -146,6 +171,11 @@ public class SchemesService {
     body.put("code", scheme.getCode());
     body.put("title", L10n.of(scheme.getTitleEn(), scheme.getTitleHi(), scheme.getTitleMr()));
     body.put("summary", L10n.of(scheme.getSummaryEn(), scheme.getSummaryHi(), scheme.getSummaryMr()));
+    body.put("eligibility", L10n.of(scheme.getEligibilityEn(), scheme.getEligibilityHi(), scheme.getEligibilityMr()));
+    body.put("documents", L10n.of(scheme.getDocumentsEn(), scheme.getDocumentsHi(), scheme.getDocumentsMr()));
+    body.put("instructions", L10n.of(scheme.getInstructionsEn(), scheme.getInstructionsHi(), scheme.getInstructionsMr()));
+    body.put("deadline", scheme.getDeadline() == null ? null : scheme.getDeadline().toString());
+    body.put("deadlineNote", L10n.of(scheme.getDeadlineNoteEn(), scheme.getDeadlineNoteHi(), scheme.getDeadlineNoteMr()));
     body.put("link", scheme.getLink());
     body.put("state", scheme.getState());
     body.put("crops", scheme.getCrops());

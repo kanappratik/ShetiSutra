@@ -1,11 +1,13 @@
 package com.shetisutra.marketplace;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -40,6 +42,31 @@ public class MarketplaceController {
     return market.sample(seller);
   }
 
+  @GetMapping("/mandi")
+  public Map<String, Object> mandi(
+      @RequestParam(defaultValue = "all") String crop,
+      @RequestParam(defaultValue = "Maharashtra") String state) {
+    return market.mandiIntelligence(crop, state);
+  }
+
+  @PostMapping("/mandi")
+  public MandiPriceRecord logMandi(@RequestBody MandiLogRequest req) {
+    return market.logMandiPrice(
+        req.crop(), req.mandiName(), req.district(),
+        req.minPrice(), req.maxPrice(), req.modalPrice(), req.priceDate(), req.note());
+  }
+
+  @GetMapping("/transport-estimate")
+  public Map<String, Object> transportEstimate(
+      @RequestParam(defaultValue = "25") double distanceKm,
+      @RequestParam(defaultValue = "20") double quantityQuintal,
+      @RequestParam(defaultValue = "18") double ratePerKmPerTon) {
+    return market.estimateTransport(distanceKm, quantityQuintal, ratePerKmPerTon);
+  }
+
   public record ListingRequest(String crop, double quantityQuintal, double pricePerQuintal, String district, String note, String seller) {}
   public record OrderRequest(long productId, int quantity) {}
+  public record MandiLogRequest(
+      String crop, String mandiName, String district,
+      double minPrice, double maxPrice, double modalPrice, LocalDate priceDate, String note) {}
 }

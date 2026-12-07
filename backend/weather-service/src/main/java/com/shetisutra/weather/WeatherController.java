@@ -23,6 +23,13 @@ public class WeatherController {
     return weather.forecast(latitude, longitude, crop);
   }
 
+  @GetMapping("/search")
+  public Map<String, Object> searchByLocation(
+      @RequestParam String location,
+      @RequestParam(defaultValue = "onion") String crop) {
+    return weather.forecastByLocation(location, crop);
+  }
+
   @GetMapping("/latest")
   public Map<String, Object> latest() {
     return weather.latest();

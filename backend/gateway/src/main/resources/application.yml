@@ -45,7 +45,7 @@ spring:
         - id: disease
           uri: http://ai-service:8000
           predicates:
-            - Path=/api/disease/**
+            - Path=/api/disease/**,/api/ai/**
 
 management:
   endpoints:

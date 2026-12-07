@@ -33,6 +33,11 @@ public class SchemesController {
     return schemes.savedList();
   }
 
+  @GetMapping("/alerts")
+  public List<Map<String, Object>> alerts() {
+    return schemes.deadlineAlerts();
+  }
+
   @PostMapping("/{id}/save")
   public Map<String, Object> save(@PathVariable long id) {
     return schemes.save(id);

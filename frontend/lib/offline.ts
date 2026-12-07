@@ -1,10 +1,11 @@
 export interface OutboxAction {
   id: string;
   endpoint: string;
-  method: "POST" | "PUT";
+  method: "POST" | "PUT" | "DELETE";
   body: Record<string, unknown>;
   label: string;
   createdAt: string;
+  lastError?: string;
 }
 
 const SNAPSHOT_PREFIX = "shetisutra_cache_";
@@ -56,39 +57,45 @@ export function getOutbox(): OutboxAction[] {
   }
 }
 
+function writeOutbox(items: OutboxAction[]): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(OUTBOX_KEY, JSON.stringify(items));
+}
+
 export function enqueueOutbox(action: Omit<OutboxAction, "id" | "createdAt">): OutboxAction {
   const item: OutboxAction = {
     ...action,
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     createdAt: new Date().toISOString(),
   };
-  const next = [item, ...getOutbox()];
-  if (typeof window !== "undefined") {
-    localStorage.setItem(OUTBOX_KEY, JSON.stringify(next));
-  }
+  writeOutbox([item, ...getOutbox()]);
   return item;
 }
 
 export function removeOutbox(id: string): void {
-  if (typeof window === "undefined") return;
-  const next = getOutbox().filter((item) => item.id !== id);
-  localStorage.setItem(OUTBOX_KEY, JSON.stringify(next));
+  writeOutbox(getOutbox().filter((item) => item.id !== id));
 }
 
 export async function flushOutbox(
-  sender: (endpoint: string, method: "POST" | "PUT", body: Record<string, unknown>) => Promise<unknown>
-): Promise<{ synced: number; failed: number }> {
+  sender: (endpoint: string, method: "POST" | "PUT" | "DELETE", body: Record<string, unknown>) => Promise<unknown>
+): Promise<{ synced: number; failed: number; errors: string[] }> {
   const items = [...getOutbox()].reverse();
   let synced = 0;
   let failed = 0;
+  const errors: string[] = [];
+  const remaining: OutboxAction[] = [];
+
   for (const item of items) {
     try {
       await sender(item.endpoint, item.method, item.body);
-      removeOutbox(item.id);
       synced += 1;
-    } catch {
+    } catch (err) {
       failed += 1;
+      const msg = err instanceof Error ? err.message : "Sync failed";
+      errors.push(`${item.label}: ${msg}`);
+      remaining.unshift({ ...item, lastError: msg });
     }
   }
-  return { synced, failed };
+  writeOutbox(remaining);
+  return { synced, failed, errors };
 }

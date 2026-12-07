@@ -23,6 +23,10 @@ export const CROPS: { id: string; label: L10n }[] = [
   { id: "grape", label: { en: "Grape", hi: "अंगूर", mr: "द्राक्ष" } },
   { id: "jowar", label: { en: "Sorghum (Jowar)", hi: "ज्वार", mr: "ज्वारी" } },
   { id: "maize", label: { en: "Maize", hi: "मक्का", mr: "मका" } },
+  { id: "potato", label: { en: "Potato", hi: "आलू", mr: "बटाटा" } },
+  { id: "chilli", label: { en: "Chilli", hi: "मिर्च", mr: "मिरची" } },
+  { id: "turmeric", label: { en: "Turmeric", hi: "हल्दी", mr: "हळद" } },
+  { id: "groundnut", label: { en: "Groundnut", hi: "मूंगफली", mr: "भुईमूग" } },
 ];
 
 export const UI_TEXT = {
@@ -44,6 +48,9 @@ export const UI_TEXT = {
     advisory: { en: "Advisory", hi: "सलाह", mr: "पीक सल्ला" },
     weather: { en: "Weather", hi: "मौसम", mr: "हवामान" },
     irrigation: { en: "Irrigation", hi: "सिंचाई", mr: "सिंचन" },
+    automation: { en: "Automation", hi: "ऑटोमेशन", mr: "ऑटोमेशन" },
+    planting: { en: "Planting", hi: "रोपण", mr: "लागवड" },
+    learning: { en: "Learning Hub", hi: "लर्निंग हब", mr: "लर्निंग हब" },
     marketplace: { en: "Market", hi: "बाज़ार", mr: "बाजारपेठ" },
     finance: { en: "Finance", hi: "वित्त", mr: "हिशोब" },
     schemes: { en: "Schemes", hi: "योजनाएँ", mr: "योजना" },

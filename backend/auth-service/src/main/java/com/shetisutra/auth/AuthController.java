@@ -4,8 +4,12 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -28,7 +32,72 @@ public class AuthController {
 
   @PostMapping("/login")
   public Map<String, Object> login(@Valid @RequestBody LoginRequest request) {
-    return auth.login(request.phone(), request.password());
+    String id = (request.identifier() != null && !request.identifier().isBlank())
+        ? request.identifier()
+        : request.phone();
+    return auth.login(id, request.password());
+  }
+
+  @PostMapping("/otp/request")
+  public Map<String, Object> requestOtp(@RequestBody OtpRequest request) {
+    String id = (request.identifier() != null && !request.identifier().isBlank())
+        ? request.identifier()
+        : request.phone();
+    return auth.requestOtp(id, request.email(), request.purpose(), request.lang());
+  }
+
+  @PostMapping("/otp/verify")
+  public Map<String, Object> verifyOtp(@Valid @RequestBody OtpVerifyRequest request) {
+    return auth.verifyOtp(request);
+  }
+
+  @PostMapping("/forgot-password/request")
+  public Map<String, Object> forgotPasswordRequest(@RequestBody ForgotPasswordRequest request) {
+    String id = (request.identifier() != null && !request.identifier().isBlank())
+        ? request.identifier()
+        : request.phone();
+    return auth.requestPasswordReset(id, request.lang());
+  }
+
+  @PostMapping("/forgot-password/reset")
+  public Map<String, Object> forgotPasswordReset(@Valid @RequestBody ResetPasswordRequest request) {
+    return auth.resetPassword(request);
+  }
+
+  @PostMapping("/notifications/send-update")
+  public Map<String, Object> sendUpdate(@RequestBody(required = false) SendUpdateRequest request) {
+    return auth.sendFarmUpdate(
+        request == null ? new SendUpdateRequest(null, null, null, null, null) : request);
+  }
+
+  @GetMapping("/notifications")
+  public List<Map<String, Object>> notifications() {
+    return auth.notificationHistory();
+  }
+
+  @GetMapping("/documents")
+  public List<Map<String, Object>> documents() {
+    return auth.listDocuments();
+  }
+
+  @GetMapping("/admin/farmers")
+  public List<Map<String, Object>> adminFarmers() {
+    return auth.listFarmersForAdmin();
+  }
+
+  @PostMapping("/admin/whatsapp-prepare")
+  public Map<String, Object> adminPrepareWhatsapp(@RequestBody AdminWhatsappPrepareRequest request) {
+    return auth.prepareAdminWhatsappDraft(request);
+  }
+
+  @PostMapping("/documents")
+  public Map<String, Object> saveDocument(@RequestBody DocumentSaveRequest request) {
+    return auth.saveDocument(request);
+  }
+
+  @DeleteMapping("/documents/{id}")
+  public Map<String, Object> deleteDocument(@PathVariable Long id) {
+    return auth.deleteDocument(id);
   }
 
   @GetMapping("/me")
@@ -45,6 +114,7 @@ public class AuthController {
       @NotBlank String name,
       @Pattern(regexp = "\\d{10}", message = "must be a 10 digit mobile number") String phone,
       @Size(min = 6, max = 72) String password,
+      String email,
       String language,
       String state,
       String district,
@@ -52,14 +122,74 @@ public class AuthController {
       Double latitude,
       Double longitude,
       Double farmAreaAcres,
-      String primaryCrop) {}
+      String primaryCrop,
+      String soilType,
+      String irrigationMethod,
+      String waterSource,
+      String plantingMethod,
+      String cropVariety,
+      LocalDate sowingDate,
+      String activeCrops,
+      String boundaryGeoJson,
+      Boolean notifySms,
+      Boolean notifyEmail) {}
 
   public record LoginRequest(
-      @NotBlank String phone,
+      String identifier,
+      String phone,
       @NotBlank String password) {}
+
+  public record OtpRequest(
+      String identifier,
+      String phone,
+      String email,
+      String purpose,
+      String lang) {}
+
+  public record OtpVerifyRequest(
+      String identifier,
+      String phone,
+      @NotBlank String otp) {}
+
+  public record ForgotPasswordRequest(
+      String identifier,
+      String phone,
+      String lang) {}
+
+  public record ResetPasswordRequest(
+      @NotBlank String identifier,
+      @NotBlank String otp,
+      @Size(min = 6, max = 72) String newPassword) {}
+
+  public record SendUpdateRequest(
+      String category,
+      String subject,
+      String message,
+      List<String> channels,
+      String lang) {}
+
+  public record AdminWhatsappPrepareRequest(
+      Long farmerId,
+      String category,
+      String lang,
+      String message) {}
+
+  public record DocumentSaveRequest(
+      String docType,
+      String fileName,
+      String aadhaarMasked,
+      String panMasked,
+      String surveyOrGatNumber,
+      String bankIfsc,
+      String bankAccountMasked,
+      String landArea,
+      String holderName,
+      String rawSnippet,
+      String previewDataUrl) {}
 
   public record ProfileRequest(
       String name,
+      String email,
       String language,
       String state,
       String district,
@@ -67,5 +197,15 @@ public class AuthController {
       Double latitude,
       Double longitude,
       Double farmAreaAcres,
-      String primaryCrop) {}
+      String primaryCrop,
+      String soilType,
+      String irrigationMethod,
+      String waterSource,
+      String plantingMethod,
+      String cropVariety,
+      LocalDate sowingDate,
+      String activeCrops,
+      String boundaryGeoJson,
+      Boolean notifySms,
+      Boolean notifyEmail) {}
 }

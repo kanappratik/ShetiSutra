@@ -5,16 +5,21 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shetisutra.common.CurrentUser;
 import com.shetisutra.common.L10n;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Month;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -23,12 +28,15 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class WeatherService {
+  static {
+    System.setProperty("java.net.preferIPv4Stack", "true");
+  }
   private static final Logger log = LoggerFactory.getLogger(WeatherService.class);
   private final StringRedisTemplate redis;
   private final ObjectMapper mapper;
   private final ForecastSnapshotRepository snapshots;
   private final KafkaTemplate<String, String> kafka;
-  private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
+  private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
 
   public WeatherService(StringRedisTemplate redis, ObjectMapper mapper, ForecastSnapshotRepository snapshots,
       KafkaTemplate<String, String> kafka) {
@@ -39,7 +47,7 @@ public class WeatherService {
   }
 
   public Map<String, Object> forecast(double latitude, double longitude, String crop) {
-    String freshKey = key("fresh", latitude, longitude);
+    String freshKey = key("fresh:v2", latitude, longitude);
     Map<String, Object> body = read(freshKey);
     String source = "cached";
     if (body == null) {
@@ -47,9 +55,9 @@ public class WeatherService {
       if (body != null) {
         source = "open-meteo";
         write(freshKey, body, Duration.ofMinutes(30));
-        write(key("last", latitude, longitude), body, Duration.ofDays(7));
+        write(key("last:v2", latitude, longitude), body, Duration.ofDays(7));
       } else {
-        body = read(key("last", latitude, longitude));
+        body = read(key("last:v2", latitude, longitude));
         source = body == null ? "seasonal-estimate" : "cached";
         if (body == null) body = seasonal(latitude, longitude);
       }
@@ -57,6 +65,123 @@ public class WeatherService {
     Map<String, Object> enriched = enrich(body, crop, latitude, longitude, source);
     remember(enriched, crop, latitude, longitude, source);
     return enriched;
+  }
+
+  private static final Map<String, double[]> KNOWN_LOCATIONS = Map.ofEntries(
+      Map.entry("pune", new double[] {18.5204, 73.8567}),
+      Map.entry("baramati", new double[] {18.1517, 74.5773}),
+      Map.entry("nashik", new double[] {19.9975, 73.7898}),
+      Map.entry("lasalgaon", new double[] {20.1445, 74.2367}),
+      Map.entry("sangli", new double[] {16.8524, 74.5815}),
+      Map.entry("kolhapur", new double[] {16.7050, 74.2433}),
+      Map.entry("satara", new double[] {17.6805, 74.0183}),
+      Map.entry("solapur", new double[] {17.6599, 75.9064}),
+      Map.entry("nagpur", new double[] {21.1458, 79.0882}),
+      Map.entry("amravati", new double[] {20.9320, 77.7523}),
+      Map.entry("akola", new double[] {20.7002, 77.0082}),
+      Map.entry("latur", new double[] {18.4088, 76.5604}),
+      Map.entry("nanded", new double[] {19.1383, 77.3210}),
+      Map.entry("aurangabad", new double[] {19.8762, 75.3433}),
+      Map.entry("sambhajinagar", new double[] {19.8762, 75.3433}),
+      Map.entry("jalgaon", new double[] {21.0077, 75.5626}),
+      Map.entry("ahmednagar", new double[] {19.0948, 74.7480}),
+      Map.entry("ahilyanagar", new double[] {19.0948, 74.7480}),
+      Map.entry("dhule", new double[] {20.9042, 74.7749}),
+      Map.entry("beed", new double[] {18.9891, 75.7601}),
+      Map.entry("wardha", new double[] {20.7453, 78.6022}),
+      Map.entry("yavatmal", new double[] {20.3888, 78.1204}),
+      Map.entry("thane", new double[] {19.2183, 72.9781}),
+      Map.entry("mumbai", new double[] {19.0760, 72.8777}),
+      Map.entry("ratnagiri", new double[] {16.9902, 73.3120}),
+      Map.entry("indore", new double[] {22.7196, 75.8577}),
+      Map.entry("bhopal", new double[] {23.2599, 77.4126}),
+      Map.entry("delhi", new double[] {28.6139, 77.2090}),
+      Map.entry("bengaluru", new double[] {12.9716, 77.5946}),
+      Map.entry("hyderabad", new double[] {17.3850, 78.4867}),
+      Map.entry("surat", new double[] {21.1702, 72.8311}),
+      Map.entry("jaipur", new double[] {26.9124, 75.7873}));
+
+  public Map<String, Object> forecastByLocation(String locationInput, String crop) {
+    String cleanLoc = locationInput == null ? "" : locationInput.trim();
+    if (cleanLoc.isEmpty()) {
+      return forecast(18.1517, 74.5773, crop);
+    }
+
+    double resolvedLat = Double.NaN;
+    double resolvedLon = Double.NaN;
+    String resolvedLabel = cleanLoc;
+
+    // 1. Instant local match for Indian agricultural districts/cities (0ms latency)
+    String lower = cleanLoc.toLowerCase();
+    for (Map.Entry<String, double[]> entry : KNOWN_LOCATIONS.entrySet()) {
+      if (lower.contains(entry.getKey())) {
+        resolvedLat = entry.getValue()[0];
+        resolvedLon = entry.getValue()[1];
+        resolvedLabel = Character.toUpperCase(entry.getKey().charAt(0)) + entry.getKey().substring(1) + ", India";
+        break;
+      }
+    }
+
+    // 2. Check Redis geocoding cache before hitting external network
+    String geoCacheKey = "weather:geo:" + lower;
+    if (Double.isNaN(resolvedLat)) {
+      Map<String, Object> cachedGeo = read(geoCacheKey);
+      if (cachedGeo != null && cachedGeo.get("lat") instanceof Number la && cachedGeo.get("lon") instanceof Number lo) {
+        resolvedLat = la.doubleValue();
+        resolvedLon = lo.doubleValue();
+        resolvedLabel = String.valueOf(cachedGeo.getOrDefault("label", cleanLoc));
+      }
+    }
+
+    // 3. Free Open-Meteo Geocoding API with hard 2.5s wall-clock cap (no paid key needed)
+    if (Double.isNaN(resolvedLat) || Double.isNaN(resolvedLon)) {
+      try {
+        String geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name="
+            + URLEncoder.encode(cleanLoc, StandardCharsets.UTF_8)
+            + "&count=3&language=en&format=json";
+        HttpRequest req = HttpRequest.newBuilder(URI.create(geoUrl)).timeout(Duration.ofSeconds(2)).GET().build();
+        HttpResponse<String> resp = CompletableFuture.supplyAsync(() -> {
+          try {
+            return http.send(req, HttpResponse.BodyHandlers.ofString());
+          } catch (Exception e) {
+            throw new RuntimeException(e);
+          }
+        }).get(2500, TimeUnit.MILLISECONDS);
+        if (resp.statusCode() == 200) {
+          JsonNode root = mapper.readTree(resp.body()).path("results");
+          if (root.isArray() && !root.isEmpty()) {
+            JsonNode match = root.get(0);
+            for (JsonNode cand : root) {
+              if ("IN".equalsIgnoreCase(cand.path("country_code").asText())) {
+                match = cand;
+                break;
+              }
+            }
+            resolvedLat = match.path("latitude").asDouble(Double.NaN);
+            resolvedLon = match.path("longitude").asDouble(Double.NaN);
+            String city = match.path("name").asText(cleanLoc);
+            String admin1 = match.path("admin1").asText("");
+            String country = match.path("country").asText("");
+            resolvedLabel = admin1.isEmpty() ? city : city + ", " + admin1 + (country.isEmpty() ? "" : ", " + country);
+            if (!Double.isNaN(resolvedLat)) {
+              write(geoCacheKey, Map.of("lat", resolvedLat, "lon", resolvedLon, "label", resolvedLabel), Duration.ofDays(30));
+            }
+          }
+        }
+      } catch (Exception ex) {
+        log.info("open-meteo geocoding fallback for '{}': {}", cleanLoc, ex.getMessage());
+      }
+    }
+
+    if (Double.isNaN(resolvedLat) || Double.isNaN(resolvedLon)) {
+      resolvedLat = 18.5204;
+      resolvedLon = 73.8567;
+      resolvedLabel = cleanLoc + " (Regional Maharashtra Estimate)";
+    }
+
+    Map<String, Object> result = forecast(resolvedLat, resolvedLon, crop);
+    result.put("locationName", resolvedLabel);
+    return result;
   }
 
   public Map<String, Object> latest() {
@@ -76,12 +201,32 @@ public class WeatherService {
   private Map<String, Object> fetch(double latitude, double longitude) {
     String url = "https://api.open-meteo.com/v1/forecast?latitude=" + latitude
         + "&longitude=" + longitude
-        + "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&forecast_days=7&timezone=auto";
+        + "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation,weather_code"
+        + "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,relative_humidity_2m_max,wind_speed_10m_max,weather_code"
+        + "&forecast_days=7&timezone=auto";
     try {
-      HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).GET().build();
-      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+      HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(3)).GET().build();
+      HttpResponse<String> response = CompletableFuture.supplyAsync(() -> {
+        try {
+          return http.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (Exception e) {
+          throw new RuntimeException(e);
+        }
+      }).get(3000, TimeUnit.MILLISECONDS);
       if (response.statusCode() != 200) return null;
-      JsonNode daily = mapper.readTree(response.body()).path("daily");
+      JsonNode root = mapper.readTree(response.body());
+      JsonNode curr = root.path("current");
+      JsonNode daily = root.path("daily");
+
+      Map<String, Object> current = new LinkedHashMap<>();
+      int currCode = curr.path("weather_code").asInt(1);
+      current.put("tempC", curr.path("temperature_2m").asDouble(28.0));
+      current.put("humidityPct", curr.path("relative_humidity_2m").asDouble(55.0));
+      current.put("windKmh", curr.path("wind_speed_10m").asDouble(8.0));
+      current.put("rainMm", curr.path("precipitation").asDouble(0.0));
+      current.put("code", currCode);
+      current.put("label", label(currCode));
+
       List<Map<String, Object>> days = new ArrayList<>();
       for (int i = 0; i < daily.path("time").size(); i++) {
         Map<String, Object> day = new LinkedHashMap<>();
@@ -90,11 +235,18 @@ public class WeatherService {
         day.put("tempMax", daily.path("temperature_2m_max").get(i).asDouble());
         day.put("tempMin", daily.path("temperature_2m_min").get(i).asDouble());
         day.put("rainMm", daily.path("precipitation_sum").get(i).asDouble());
+        day.put("rainProbPct", daily.path("precipitation_probability_max").path(i).asInt(0));
+        day.put("humidityPct", daily.path("relative_humidity_2m_max").path(i).asInt(55));
+        day.put("windKmh", daily.path("wind_speed_10m_max").path(i).asDouble(10.0));
         day.put("code", code);
         day.put("label", label(code));
         days.add(day);
       }
-      return Map.of("days", days);
+      Map<String, Object> payload = new LinkedHashMap<>();
+      payload.put("current", current);
+      payload.put("days", days);
+      payload.put("fetchedAt", Instant.now().toString());
+      return payload;
     } catch (Exception ex) {
       log.info("open-meteo unavailable: {}", ex.getMessage());
       return null;
@@ -118,59 +270,119 @@ public class WeatherService {
       case OCTOBER -> 6;
       default -> 0;
     };
+    int humidity = switch (month) {
+      case JUNE, JULY, AUGUST, SEPTEMBER -> 78;
+      case MARCH, APRIL, MAY -> 38;
+      default -> 52;
+    };
+    int rainProb = rain > 10 ? 70 : (rain > 0 ? 35 : 10);
+
+    Map<String, Object> current = new LinkedHashMap<>();
+    current.put("tempC", Math.round(((max + min) / 2.0) * 10) / 10.0);
+    current.put("humidityPct", humidity);
+    current.put("windKmh", 9.5);
+    current.put("rainMm", rain > 10 ? 4.0 : 0.0);
+    current.put("code", rain > 10 ? 61 : 1);
+    current.put("label", rain > 10 ? label(61) : label(1));
+
     List<Map<String, Object>> days = new ArrayList<>();
     for (int i = 0; i < 7; i++) {
       Map<String, Object> day = new LinkedHashMap<>();
+      double dayRain = i % 3 == 0 ? rain : Math.max(0, rain / 3);
       day.put("date", LocalDate.now().plusDays(i).toString());
       day.put("tempMax", max);
       day.put("tempMin", min);
-      day.put("rainMm", i % 3 == 0 ? rain : Math.max(0, rain / 3));
-      day.put("code", rain > 10 ? 61 : 1);
-      day.put("label", rain > 10 ? label(61) : label(1));
+      day.put("rainMm", dayRain);
+      day.put("rainProbPct", dayRain > 5 ? rainProb : 15);
+      day.put("humidityPct", humidity);
+      day.put("windKmh", 10.0);
+      day.put("code", dayRain > 10 ? 61 : 1);
+      day.put("label", dayRain > 10 ? label(61) : label(1));
       days.add(day);
     }
     Map<String, Object> body = new LinkedHashMap<>();
+    body.put("current", current);
     body.put("days", days);
     body.put("latitude", latitude);
     body.put("longitude", longitude);
+    body.put("fetchedAt", Instant.now().toString());
     return body;
   }
 
   @SuppressWarnings("unchecked")
   private Map<String, Object> enrich(Map<String, Object> raw, String crop, double latitude, double longitude, String source) {
     List<Map<String, Object>> days = (List<Map<String, Object>>) raw.get("days");
+    Map<String, Object> current = (Map<String, Object>) raw.get("current");
     double rain = 0;
     double hottest = 0;
+    double maxWind = 0;
+    int maxRainProb = 0;
     for (int i = 0; i < Math.min(3, days.size()); i++) {
-      rain += ((Number) days.get(i).get("rainMm")).doubleValue();
-      hottest = Math.max(hottest, ((Number) days.get(i).get("tempMax")).doubleValue());
+      Map<String, Object> d = days.get(i);
+      rain += ((Number) d.get("rainMm")).doubleValue();
+      hottest = Math.max(hottest, ((Number) d.get("tempMax")).doubleValue());
+      Object windObj = d.get("windKmh");
+      if (windObj instanceof Number n) maxWind = Math.max(maxWind, n.doubleValue());
+      Object probObj = d.get("rainProbPct");
+      if (probObj instanceof Number n) maxRainProb = Math.max(maxRainProb, n.intValue());
     }
+
     List<Map<String, Object>> alerts = new ArrayList<>();
-    if (rain >= 20) {
+    if (rain >= 20 || maxRainProb >= 75) {
       alerts.add(Map.of("level", "rain", "text", L10n.of(
-          "Heavy rain is likely in the next three days. Skip irrigation and do not spray.",
+          "Heavy rain is likely in the next three days. Skip irrigation and postpone spraying.",
           "अगले तीन दिनों में तेज़ बारिश संभव है। सिंचाई रोकें और छिड़काव न करें।",
           "पुढील तीन दिवसांत जोरदार पाऊस शक्य आहे. पाणी आणि फवारणी थांबवा.")));
     }
     if (hottest >= 38) {
       alerts.add(Map.of("level", "heat", "text", L10n.of(
-          "Heat stress is likely. Irrigate in the evening and postpone midday work.",
-          "गर्मी का तनाव संभव है। शाम को पानी दें और दोपहर का काम टालें।",
-          "उष्णतेचा ताण शक्य आहे. संध्याकाळी पाणी द्या आणि दुपारचे काम पुढे ढकला.")));
+          "Heat stress is likely (>38°C). Irrigate in the evening and avoid midday field work.",
+          "गर्मी का तनाव (>38°C) संभव है। शाम को पानी दें और दोपहर का काम टालें।",
+          "उष्णतेचा ताण (>38°C) शक्य आहे. संध्याकाळी पाणी द्या आणि दुपारचे काम पुढे ढकला.")));
     }
+    if (maxWind >= 22) {
+      alerts.add(Map.of("level", "wind", "text", L10n.of(
+          "Strong winds expected. Do not spray pesticides due to drift risk.",
+          "तेज़ हवाएँ संभावित हैं। बहाव के जोखिम के कारण कीटनाशक छिड़काव न करें।",
+          "जोरदार वारे अपेक्षित आहेत. औषध उडून जाण्याचा धोका असल्याने फवारणी टाळा.")));
+    }
+
+    Map<String, Object> today = days.get(0);
+    double todayWind = today.get("windKmh") instanceof Number n ? n.doubleValue() : 10.0;
+    int todayRainProb = today.get("rainProbPct") instanceof Number n ? n.intValue() : 10;
+    double todayMax = today.get("tempMax") instanceof Number n ? n.doubleValue() : 30.0;
+    boolean sprayOk = todayWind < 15.0 && todayRainProb < 35 && todayMax < 37.0;
+
+    Map<String, Object> sprayWindow = new LinkedHashMap<>();
+    sprayWindow.put("suitable", sprayOk);
+    sprayWindow.put("windKmh", todayWind);
+    sprayWindow.put("rainProbPct", todayRainProb);
+    sprayWindow.put("advice", sprayOk
+        ? L10n.of(
+            "Suitable for spraying early morning (6–9 AM) or evening (4–6 PM): low wind and low rain risk.",
+            "सुबह (6–9) या शाम (4–6) छिड़काव के लिए उपयुक्त मौसम: कम हवा और बारिश का जोखिम कम है।",
+            "सकाळी (६–९) किंवा संध्याकाळी (४–६) फवारणीसाठी योग्य हवामान: वारा कमी व पावसाची शक्यता कमी आहे.")
+        : L10n.of(
+            "Avoid spraying today due to high wind, rain probability, or heat. Wait for calm dry conditions.",
+            "तेज़ हवा, बारिश की संभावना या गर्मी के कारण आज छिड़काव टालें। शांत मौसम का इंतज़ार करें।",
+            "जास्त वारा, पावसाची शक्यता किंवा उष्णतेमुळे आज फवारणी टाळा. शांत कोरड्या हवामानाची वाट पहा."));
+
     L10n advice = cropAdvice(crop, rain, hottest);
-    Map<String, Object> tomorrow = days.get(0);
     L10n voice = L10n.of(
-        "Tomorrow " + tomorrow.get("tempMax") + " degrees, rain " + tomorrow.get("rainMm") + " millimetres. " + advice.en(),
-        "कल " + tomorrow.get("tempMax") + " डिग्री, बारिश " + tomorrow.get("rainMm") + " मिलीमीटर। " + advice.hi(),
-        "उद्या " + tomorrow.get("tempMax") + " अंश, पाऊस " + tomorrow.get("rainMm") + " मिलीमीटर. " + advice.mr());
+        "Today's high " + today.get("tempMax") + " degrees, rain probability " + todayRainProb + " percent. " + advice.en(),
+        "आज अधिकतम तापमान " + today.get("tempMax") + " डिग्री, बारिश की संभावना " + todayRainProb + " प्रतिशत। " + advice.hi(),
+        "आज कमाल तापमान " + today.get("tempMax") + " अंश, पावसाची शक्यता " + todayRainProb + " टक्के. " + advice.mr());
+
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("latitude", latitude);
     body.put("longitude", longitude);
     body.put("crop", crop);
     body.put("source", source);
+    body.put("fetchedAt", raw.getOrDefault("fetchedAt", Instant.now().toString()));
+    body.put("current", current);
     body.put("days", days);
     body.put("alerts", alerts);
+    body.put("sprayWindow", sprayWindow);
     body.put("cropAdvice", advice);
     body.put("voice", voice);
     if (!alerts.isEmpty()) {

@@ -6,3 +6,4 @@ CREATE DATABASE shetisutra_market;
 CREATE DATABASE shetisutra_finance;
 CREATE DATABASE shetisutra_schemes;
 CREATE DATABASE shetisutra_analytics;
+CREATE DATABASE shetisutra_ai;

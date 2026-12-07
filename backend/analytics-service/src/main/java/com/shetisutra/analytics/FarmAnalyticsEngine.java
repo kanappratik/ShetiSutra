@@ -10,19 +10,47 @@ public final class FarmAnalyticsEngine {
   private FarmAnalyticsEngine() {}
 
   public static Map<String, Object> evaluate(List<FarmEvent> events) {
+    if (events == null || events.isEmpty()) {
+      Map<String, Object> empty = new LinkedHashMap<>();
+      empty.put("hasData", false);
+      empty.put("healthScore", null);
+      empty.put("band", "none");
+      empty.put("status", L10n.of(
+          "No farm activity recorded yet",
+          "अभी कोई खेत गतिविधि दर्ज नहीं है",
+          "अद्याप कोणतीही शेती नोंद नाही"));
+      empty.put("diseaseRisk", null);
+      empty.put("waterStress", null);
+      empty.put("yieldIndex", null);
+      empty.put("latestNdvi", null);
+      empty.put("latestMoisture", null);
+      empty.put("trackedIncome", 0.0);
+      empty.put("trackedExpense", 0.0);
+      empty.put("eventCounts", Map.of());
+      empty.put("cropPerformance", Map.of());
+      empty.put("totalEvents", 0);
+      empty.put("predictions", List.of());
+      return empty;
+    }
+
     int healthScore = 84;
     int diseaseRisk = 18;
     int waterStress = 15;
-    double latestNdvi = 0.72;
-    boolean hasNdvi = false;
-    double latestMoisture = -1;
+    Double latestNdvi = null;
+    Double latestMoisture = null;
     double incomeTotal = 0;
     double expenseTotal = 0;
     Map<String, Integer> counts = new LinkedHashMap<>();
+    Map<String, Map<String, Number>> cropStats = new LinkedHashMap<>();
 
     for (FarmEvent event : events) {
       String type = event.getEventType() == null ? "general" : event.getEventType();
       counts.merge(type, 1, Integer::sum);
+
+      String crop = (event.getCrop() == null || event.getCrop().isBlank()) ? "field" : event.getCrop().toLowerCase();
+      Map<String, Number> cStat = cropStats.computeIfAbsent(crop, k -> new LinkedHashMap<>(Map.of(
+          "events", 0, "issues", 0, "income", 0.0, "expense", 0.0)));
+      cStat.put("events", cStat.get("events").intValue() + 1);
 
       switch (type) {
         case "disease" -> {
@@ -30,9 +58,11 @@ public final class FarmAnalyticsEngine {
           if ("high".equals(sev)) {
             healthScore -= 18;
             diseaseRisk += 35;
+            cStat.put("issues", cStat.get("issues").intValue() + 1);
           } else if ("moderate".equals(sev)) {
             healthScore -= 10;
             diseaseRisk += 20;
+            cStat.put("issues", cStat.get("issues").intValue() + 1);
           } else if ("none".equals(sev) || "healthy".equals(sev)) {
             healthScore += 4;
             diseaseRisk -= 5;
@@ -50,7 +80,7 @@ public final class FarmAnalyticsEngine {
         }
         case "irrigation" -> {
           if (event.getMetricValue() != null) {
-            if (latestMoisture < 0) latestMoisture = event.getMetricValue();
+            if (latestMoisture == null) latestMoisture = event.getMetricValue();
             if (event.getMetricValue() < 25) {
               waterStress += 22;
               healthScore -= 8;
@@ -65,9 +95,8 @@ public final class FarmAnalyticsEngine {
         }
         case "drone" -> {
           if (event.getMetricValue() != null) {
-            if (!hasNdvi) {
-              latestNdvi = event.getMetricValue();
-              hasNdvi = true;
+            if (latestNdvi == null) {
+              latestNdvi = Math.round(event.getMetricValue() * 100.0) / 100.0;
             }
             if (event.getMetricValue() >= 0.7) {
               healthScore += 6;
@@ -81,8 +110,10 @@ public final class FarmAnalyticsEngine {
           if (event.getMetricValue() != null) {
             if ("income".equalsIgnoreCase(event.getSeverity())) {
               incomeTotal += event.getMetricValue();
+              cStat.put("income", cStat.get("income").doubleValue() + event.getMetricValue());
             } else {
               expenseTotal += event.getMetricValue();
+              cStat.put("expense", cStat.get("expense").doubleValue() + event.getMetricValue());
             }
           }
         }
@@ -136,22 +167,24 @@ public final class FarmAnalyticsEngine {
         "score", yieldIndex,
         "label", L10n.of("Projected yield index", "अनुमानित उपज सूचकांक", "अपेक्षित उत्पादन निर्देशांक"),
         "advice", L10n.of(
-            "Estimated stand vigor based on leaf scans, moisture telemetry, and weather alerts.",
-            "पत्ती स्कैन, नमी डेटा और मौसम अलर्ट पर आधारित फसल शक्ति अनुमान।",
-            "पाने तपासणी, ओलावा नोंदी आणि हवामान इशाऱ्यांवर आधारित पीक क्षमता अंदाज.")));
+            "Estimated stand vigor based on your recorded leaf scans, moisture readings, and weather alerts.",
+            "दर्ज पत्ती स्कैन, नमी डेटा और मौसम अलर्ट पर आधारित फसल शक्ति अनुमान।",
+            "नोंदवलेल्या पाने तपासणी, ओलावा नोंदी आणि हवामान इशाऱ्यांवर आधारित पीक क्षमता अंदाज.")));
 
     Map<String, Object> body = new LinkedHashMap<>();
+    body.put("hasData", true);
     body.put("healthScore", healthScore);
     body.put("band", band);
     body.put("status", status);
     body.put("diseaseRisk", diseaseRisk);
     body.put("waterStress", waterStress);
     body.put("yieldIndex", yieldIndex);
-    body.put("latestNdvi", Math.round(latestNdvi * 100.0) / 100.0);
-    body.put("latestMoisture", latestMoisture >= 0 ? latestMoisture : null);
+    body.put("latestNdvi", latestNdvi);
+    body.put("latestMoisture", latestMoisture);
     body.put("trackedIncome", Math.round(incomeTotal * 100.0) / 100.0);
     body.put("trackedExpense", Math.round(expenseTotal * 100.0) / 100.0);
     body.put("eventCounts", counts);
+    body.put("cropPerformance", cropStats);
     body.put("totalEvents", events.size());
     body.put("predictions", predictions);
     return body;

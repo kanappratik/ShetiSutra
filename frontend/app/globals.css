@@ -6,24 +6,364 @@
   color-scheme: light;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
+/* BRIGHT MODE (Crisp White & Deep Forest Green) */
+html,
 body {
-  background-color: #f7faf4;
-  color: #182315;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  text-rendering: optimizeLegibility;
 }
 
-.card {
-  @apply rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm;
+body {
+  background-color: #f4f8f5;
+  color: #0d2414;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-.btn-primary {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50;
+/* DARK MODE (Pure Black + Sharp Forest Borders + Lime Green Accents) */
+html.dark body {
+  background-color: #000000;
+  color: #ffffff;
 }
 
-.btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-800/20 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-50;
+@layer components {
+  .card {
+    @apply rounded-md border border-[#c8ded0] bg-white p-5 text-[#0d2414] shadow-sm transition-colors duration-200;
+  }
+
+  html.dark .card {
+    background-color: #070b08;
+    border-color: #164028;
+    color: #ffffff;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+  }
+
+  .card-interactive {
+    @apply card hover:border-[#19c765] hover:shadow-md;
+  }
+
+  html.dark .card-interactive:hover {
+    border-color: #a5f02f;
+    background-color: #0b130e;
+    box-shadow: 0 8px 26px rgba(25, 199, 101, 0.16);
+  }
+
+  .card-soft {
+    @apply rounded-sm border border-[#c8ded0] bg-[#eef6f0] p-4 text-[#0d2414] transition-colors duration-200;
+  }
+
+  html.dark .card-soft {
+    background-color: #050906;
+    border-color: #164028;
+    color: #ffffff;
+  }
+
+  /* Editorial Forest Green Feature Band */
+  .surface-forest {
+    background: linear-gradient(135deg, #06130a 0%, #000000 100%);
+    color: #ffffff;
+    border: 1px solid #164028;
+  }
+
+  .btn-primary {
+    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-md bg-[#0d2414] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors duration-200 hover:bg-[#143b25] disabled:opacity-50;
+  }
+
+  html.dark .btn-primary {
+    background-color: #19c765;
+    color: #000000;
+  }
+
+  html.dark .btn-primary:hover {
+    background-color: #24dc74;
+  }
+
+  /* Signature Sharp Lime-Green CTA (#A5F02F) */
+  .btn-lime {
+    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-md bg-[#a5f02f] px-5 py-2.5 text-sm font-bold text-[#000000] shadow-md transition-colors duration-200 hover:bg-[#b7f655] disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-md border border-[#c3d9c9] bg-white px-5 py-2.5 text-sm font-semibold text-[#0d2414] transition-colors duration-200 hover:bg-[#eef6f0] disabled:opacity-50;
+  }
+
+  html.dark .btn-secondary {
+    background-color: #080e0a;
+    border-color: #164028;
+    color: #c4d6ca;
+  }
+
+  html.dark .btn-secondary:hover {
+    border-color: #a5f02f;
+    color: #ffffff;
+    background-color: #0f1b13;
+  }
+
+  .input {
+    @apply min-h-[42px] w-full rounded-sm border border-[#c3d9c9] bg-white px-3.5 py-2.5 text-sm text-[#0d2414] placeholder-[#5e7866] outline-none transition focus:border-[#19c765] focus:ring-2 focus:ring-[#19c765]/20;
+  }
+
+  html.dark .input {
+    background-color: #000000;
+    border-color: #1b4d30;
+    color: #ffffff;
+  }
+
+  html.dark .input::placeholder {
+    color: #789582;
+  }
 }
 
-.input {
-  @apply w-full rounded-xl border border-emerald-900/15 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15;
+/* Ensure inner modules adapt cleanly in Pure Black Dark Mode */
+html.dark .text-slate-900,
+html.dark .text-neutral-900,
+html.dark .text-neutral-950,
+html.dark .text-emerald-950,
+html.dark .text-green-950 {
+  color: #ffffff !important;
+}
+
+html.dark .text-slate-800,
+html.dark .text-slate-700,
+html.dark .text-neutral-700 {
+  color: #c4d6ca !important;
+}
+
+html.dark .text-slate-600,
+html.dark .text-slate-500,
+html.dark .text-neutral-500 {
+  color: #8aa393 !important;
+}
+
+html.dark .text-emerald-900,
+html.dark .text-emerald-800,
+html.dark .text-emerald-700,
+html.dark .text-green-900,
+html.dark .text-green-800,
+html.dark .text-green-700 {
+  color: #19c765 !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-100,
+html.dark .bg-white {
+  background-color: #070b08 !important;
+}
+
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/60,
+html.dark .bg-emerald-50\/70,
+html.dark .bg-emerald-50\/40,
+html.dark .bg-emerald-50\/50,
+html.dark .bg-emerald-50\/80,
+html.dark .bg-green-50,
+html.dark .bg-green-50\/70 {
+  background-color: #070d09 !important;
+}
+
+html.dark .bg-emerald-100,
+html.dark .bg-green-100 {
+  background-color: rgba(25, 199, 101, 0.14) !important;
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/70 {
+  background-color: rgba(245, 158, 11, 0.12) !important;
+}
+
+html.dark .text-amber-950,
+html.dark .text-amber-900,
+html.dark .text-amber-800,
+html.dark .text-amber-700 {
+  color: #fde68a !important;
+}
+
+html.dark .bg-sky-50,
+html.dark .bg-sky-50\/70,
+html.dark .bg-blue-50,
+html.dark .bg-blue-50\/70,
+html.dark .bg-indigo-50,
+html.dark .bg-purple-50,
+html.dark .bg-teal-50,
+html.dark .bg-cyan-50 {
+  background-color: rgba(14, 116, 144, 0.16) !important;
+  border: 1px solid rgba(56, 189, 248, 0.25) !important;
+}
+
+html.dark .text-sky-900,
+html.dark .text-sky-800,
+html.dark .text-sky-700,
+html.dark .text-blue-900,
+html.dark .text-blue-800,
+html.dark .text-indigo-900,
+html.dark .text-purple-900 {
+  color: #7dd3fc !important;
+}
+
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-emerald-200,
+html.dark .border-emerald-900\/10,
+html.dark .border-green-600\/15 {
+  border-color: #164028 !important;
+}
+
+@keyframes leafSway {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(2.5deg); }
+}
+
+@keyframes waterDrop {
+  0% { transform: translateY(0px) scale(0.9); opacity: 0; }
+  20% { opacity: 1; }
+  85% { opacity: 0.95; }
+  100% { transform: translateY(96px) scale(0.75); opacity: 0; }
+}
+
+@keyframes fertRise {
+  0% { transform: translateY(22px) scale(0.7); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateY(-48px) scale(1.1); opacity: 0; }
+}
+
+@keyframes soilRipple {
+  0% { transform: scale(0.8); opacity: 0.75; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+
+@keyframes soundBar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes kenBurns {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  50% { transform: scale(1.07) translate3d(-1.5%, -1%, 0); }
+  100% { transform: scale(1) translate3d(0, 0, 0); }
+}
+
+@keyframes scanBeam {
+  0% { transform: translateY(0%); opacity: 0.25; }
+  50% { transform: translateY(100%); opacity: 0.85; }
+  100% { transform: translateY(0%); opacity: 0.25; }
+}
+
+@keyframes marqueeScroll {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-50%); }
+}
+
+@keyframes cloudDrift {
+  0%, 100% { transform: translateX(-8px); }
+  50% { transform: translateX(14px); }
+}
+
+@keyframes flutter {
+  0%, 100% { transform: translate(0px, 0px) rotate(-4deg); }
+  50% { transform: translate(6px, -6px) rotate(6deg); }
+}
+
+.animate-leaf-sway {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: leafSway 3.4s ease-in-out infinite;
+}
+
+.animate-water-drop {
+  animation: waterDrop 1.4s ease-in infinite;
+}
+
+.animate-fert-rise {
+  animation: fertRise 1.8s ease-out infinite;
+}
+
+.animate-soil-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: soilRipple 1.6s ease-out infinite;
+}
+
+.animate-sound-bar {
+  transform-origin: bottom center;
+  animation: soundBar 0.7s ease-in-out infinite;
+}
+
+.animate-ken-burns {
+  will-change: transform;
+  animation: kenBurns 16s ease-in-out infinite;
+}
+
+.animate-scan-beam {
+  animation: scanBeam 3.8s ease-in-out infinite;
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marqueeScroll 28s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+.animate-cloud-drift {
+  animation: cloudDrift 9s ease-in-out infinite;
+}
+
+.animate-flutter {
+  animation: flutter 2.8s ease-in-out infinite;
+}
+
+/* Smooth agritech module card hover elevation, radial glow & glossy light sweep */
+.module-card-hover {
+  position: relative;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.28s ease,
+              box-shadow 0.32s ease;
+}
+
+.module-card-hover:hover {
+  transform: translateY(-6px);
+  border-color: #a5f02f;
+  box-shadow: 0 18px 36px -10px rgba(25, 199, 101, 0.28), 0 0 0 1px rgba(165, 240, 47, 0.35);
+}
+
+.module-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.module-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(105deg, transparent 20%, rgba(165, 240, 47, 0.22) 50%, transparent 80%);
+  transform: translateX(-160%) skewX(-18deg);
+  transition: transform 0.65s ease;
+  pointer-events: none;
+}
+
+.module-card-hover:hover .module-shine::after {
+  transform: translateX(250%) skewX(-18deg);
+}
+
+@media print {
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .card {
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+    break-inside: avoid;
+  }
 }

@@ -1,6 +1,7 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
+  darkMode: "class",
   content: [
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
@@ -21,6 +22,20 @@ const config: Config = {
           500: "#f59e0b",
           600: "#d97706",
         },
+      },
+      keyframes: {
+        fadeUp: {
+          "0%": { opacity: "0" },
+          "100%": { opacity: "1" },
+        },
+        softFloat: {
+          "0%, 100%": { transform: "translateY(0px)" },
+          "50%": { transform: "translateY(-3px)" },
+        },
+      },
+      animation: {
+        "fade-up": "fadeUp 0.35s ease-out both",
+        "soft-float": "softFloat 3.5s ease-in-out infinite",
       },
     },
   },

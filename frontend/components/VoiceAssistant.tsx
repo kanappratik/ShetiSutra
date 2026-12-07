@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mic, MicOff, Volume2, X, Send, Sparkles } from "lucide-react";
+import { Mic, MicOff, Volume2, VolumeX, X, Send, Sparkles, ArrowUpRight } from "lucide-react";
+import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { Lang, pickL10n } from "@/lib/i18n";
+import { L10n, Lang, pickL10n } from "@/lib/i18n";
 import { loadSnapshot } from "@/lib/offline";
 
 interface SpeechRecognitionLike {
@@ -12,7 +13,7 @@ interface SpeechRecognitionLike {
   interimResults: boolean;
   maxAlternatives: number;
   onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -25,21 +26,95 @@ const VOICE_LANG_CODE: Record<Lang, string> = {
 };
 
 const QUICK_PROMPTS: Record<Lang, string[]> = {
-  mr: ["आजचे हवामान सांगा", "पानांचा रोग तपासा", "सिंचन वेळापत्रक उघडा", "नफा तोटा हिशोब"],
-  hi: ["आज का मौसम बताओ", "पत्ती रोग जांच खोलो", "सिंचाई योजना दिखाओ", "खेती मुनाफा हिसाब"],
-  en: ["Check weather forecast", "Scan leaf disease", "Open irrigation planner", "Show farm profit"],
+  mr: [
+    "आज पिकाला पाणी देऊ का?",
+    "आज पाऊस पडणार आहे का?",
+    "पिकासाठी कोणते खत टाकावे?",
+    "माझा शेती नफा किती आहे?",
+    "बाजारभाव तपासा",
+    "रोग तपासा",
+  ],
+  hi: [
+    "आज फसल को पानी दूँ क्या?",
+    "आज बारिश होगी क्या?",
+    "फसल के लिए कौन सी खाद डालें?",
+    "मेरा खेती मुनाफा कितना है?",
+    "मंडी भाव दिखाओ",
+    "रोग जांच खोलो",
+  ],
+  en: [
+    "Should I water my crop today?",
+    "Will it rain today?",
+    "Which fertilizer should I apply?",
+    "How much profit am I making?",
+    "Open Mandi prices",
+    "Open Leaf Disease AI",
+  ],
 };
 
-export function speakText(text: string, lang: Lang): void {
+function selectPreferredVoice(voices: SpeechSynthesisVoice[], lang: Lang): SpeechSynthesisVoice | undefined {
+  const byPrefix = (prefix: string) =>
+    voices.find((v) => v.lang.toLowerCase().startsWith(prefix.toLowerCase()));
+
+  if (lang === "mr") {
+    // Prefer Marathi voice; fallback to Hindi voice so Devanagari script still reads clearly
+    return byPrefix("mr-IN") || byPrefix("mr") || byPrefix("hi-IN") || byPrefix("hi");
+  }
+  if (lang === "hi") {
+    return byPrefix("hi-IN") || byPrefix("hi") || byPrefix("mr-IN");
+  }
+  return byPrefix("en-IN") || byPrefix("en-GB") || byPrefix("en");
+}
+
+export function speakText(
+  text: string,
+  lang: Lang,
+  onStart?: () => void,
+  onEnd?: () => void
+): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window) || !text) return;
   try {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = VOICE_LANG_CODE[lang];
-    utterance.rate = 0.95;
-    window.speechSynthesis.speak(utterance);
+    const synth = window.speechSynthesis;
+    synth.cancel();
+
+    const speakNow = () => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = VOICE_LANG_CODE[lang];
+      utterance.rate = 0.94;
+      utterance.pitch = 1;
+      const voices = synth.getVoices();
+      const matched = selectPreferredVoice(voices, lang);
+      if (matched) utterance.voice = matched;
+      utterance.onstart = () => onStart?.();
+      utterance.onend = () => onEnd?.();
+      utterance.onerror = () => onEnd?.();
+      synth.speak(utterance);
+    };
+
+    if (synth.getVoices().length === 0) {
+      let triggered = false;
+      const handler = () => {
+        if (triggered) return;
+        triggered = true;
+        synth.onvoiceschanged = null;
+        speakNow();
+      };
+      synth.onvoiceschanged = handler;
+      setTimeout(handler, 120);
+    } else {
+      speakNow();
+    }
   } catch {
-    // Ignore TTS failures on unsupported devices
+    onEnd?.();
+  }
+}
+
+export function stopSpeaking(): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // Ignore
   }
 }
 
@@ -50,152 +125,170 @@ export function VoiceAssistant({
   open: boolean;
   onClose: () => void;
 }) {
-  const { lang } = useAuth();
+  const { farmer, token, lang } = useAuth();
+  const [voiceLang, setVoiceLang] = useState<Lang>(lang);
   const router = useRouter();
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [thinking, setThinking] = useState(false);
   const [query, setQuery] = useState("");
   const [reply, setReply] = useState("");
   const [routeTarget, setRouteTarget] = useState<string | null>(null);
 
+  useEffect(() => {
+    setVoiceLang(lang);
+  }, [lang]);
+
   if (!open) return null;
 
-  const handleCommand = (rawText: string) => {
-    const q = rawText.trim().toLowerCase();
+  const triggerSpeak = (text: string, targetLang: Lang) => {
+    speakText(
+      text,
+      targetLang,
+      () => setSpeaking(true),
+      () => setSpeaking(false)
+    );
+  };
+
+  const handleCommand = async (rawText: string, overrideLang?: Lang) => {
+    const activeLang = overrideLang || voiceLang;
+    const q = rawText.trim();
     setQuery(rawText);
     if (!q) return;
 
-    let target = "/";
-    let responseText = "";
+    const weatherSnap = loadSnapshot<{
+      days?: { rainMm?: number; tempMax?: number }[];
+      voice?: L10n;
+    }>("weather");
+    const financeSnap = loadSnapshot<{ profit?: number; hasData?: boolean }>("finance_summary");
+    const irrSnap = loadSnapshot<{ recommendedNextDate?: string; litersPerIrrigation?: number }>(
+      "irrigation_plan"
+    );
 
-    if (q.match(/weather|rain|forecast|हवामान|पाऊस|थंडी|उष्ण|मौसम|बारिश/)) {
+    const rainMm = weatherSnap?.data?.days?.[0]?.rainMm ?? null;
+    const tempMax = weatherSnap?.data?.days?.[0]?.tempMax ?? null;
+    const profit = financeSnap?.data?.hasData ? financeSnap.data.profit ?? null : null;
+    const irrSummary = irrSnap?.data?.recommendedNextDate
+      ? `Next irrigation ${irrSnap.data.recommendedNextDate} (${irrSnap.data.litersPerIrrigation} L)`
+      : "";
+
+    setThinking(true);
+    try {
+      const chatRes = await apiRequest<{ route: string; answer: L10n }>("/api/ai/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          question: q,
+          lang: activeLang,
+          crop: farmer?.primaryCrop || "onion",
+          soil: farmer?.soilType || "loam",
+          irrigationMethod: farmer?.irrigationMethod || "drip",
+          acres: farmer?.farmAreaAcres ?? 2,
+          district: farmer?.district || farmer?.village || "",
+          latitude: farmer?.latitude ?? 18.1517,
+          longitude: farmer?.longitude ?? 74.5773,
+          profit,
+          irrigationSummary: irrSummary,
+        }),
+      });
+      const text = pickL10n(chatRes.answer, activeLang);
+      setReply(text);
+      setRouteTarget(chatRes.route);
+      triggerSpeak(text, activeLang);
+      return;
+    } catch {
+      if (token) {
+        try {
+          const res = await apiRequest<{ route: string; answer: L10n }>("/api/advisory/assistant", {
+            method: "POST",
+            body: JSON.stringify({
+              question: q,
+              crop: farmer?.primaryCrop || "onion",
+              soil: farmer?.soilType || "loam",
+              rainMm,
+              tempMax,
+              profit,
+              irrigationSummary: irrSummary,
+            }),
+          });
+          const text = pickL10n(res.answer, activeLang);
+          setReply(text);
+          setRouteTarget(res.route);
+          triggerSpeak(text, activeLang);
+          return;
+        } catch {
+          // Fall through
+        }
+      }
+    } finally {
+      setThinking(false);
+    }
+
+    const lower = q.toLowerCase();
+    let target = "/";
+    let responseText = pickL10n(
+      {
+        en: "Sign in to get personalized farm answers, or choose a tool below.",
+        hi: "अपनी खेती की व्यक्तिगत सलाह सुनने के लिए लॉगिन करें, या नीचे सेवा चुनें।",
+        mr: "तुमच्या शेताची वैयक्तिक माहिती ऐकण्यासाठी लॉगिन करा, किंवा खालील सेवा निवडा.",
+      },
+      activeLang
+    );
+
+    if (lower.match(/weather|rain|हवामान|पाऊस|मौसम|बारिश/)) {
       target = "/weather";
-      const cached = loadSnapshot<{ voice?: { en: string; hi: string; mr: string } }>("weather");
       responseText =
-        pickL10n(cached?.data?.voice, lang) ||
+        pickL10n(weatherSnap?.data?.voice, activeLang) ||
         pickL10n(
-          {
-            en: "Opening 7-day weather forecast and crop alerts.",
-            hi: "7-दिन का मौसम पूर्वानुमान और फसल अलर्ट खोल रहा हूँ।",
-            mr: "७ दिवसांचा हवामान अंदाज आणि पीक इशारे उघडत आहे.",
-          },
-          lang
+          { en: "Opening 7-day weather forecast.", hi: "7 दिन का मौसम पूर्वानुमान खोल रहा हूँ।", mr: "७ दिवसांचा हवामान अंदाज उघडत आहे." },
+          activeLang
         );
-    } else if (q.match(/disease|leaf|scan|blight|रोग|पाने|पान|करपा|कीड|पत्ती|रोग/)) {
+    } else if (lower.match(/irrigat|water|पाणी|सिंचन|पानी|सिंचाई/)) {
+      target = "/irrigation";
+      responseText =
+        irrSummary ||
+        pickL10n(
+          { en: "Opening Smart Watering planner.", hi: "स्मार्ट सिंचाई योजना खोल रहा हूँ।", mr: "स्मार्ट पाणी नियोजन उघडत आहे." },
+          activeLang
+        );
+    } else if (lower.match(/profit|finance|money|bill|नफा|हिशोब|खर्च|मुनाफा|हिसाब/)) {
+      target = "/finance";
+      responseText =
+        profit != null
+          ? pickL10n(
+              {
+                en: `Your net farm profit is ₹${profit}.`,
+                hi: `आपका शुद्ध खेती मुनाफा ${profit} रुपये है।`,
+                mr: `तुमचा निव्वळ शेती नफा ${profit} रुपये आहे.`,
+              },
+              activeLang
+            )
+          : pickL10n(
+              { en: "Opening Farm Money & Bills.", hi: "खेती आय-व्यय खाता खोल रहा हूँ।", mr: "शेती हिशोब व बिल स्कॅन उघडत आहे." },
+              activeLang
+            );
+    } else if (lower.match(/disease|leaf|spot|रोग|पाने|पान|पत्ती|जांच/)) {
       target = "/disease";
       responseText = pickL10n(
-        {
-          en: "Opening AI Crop Disease Detection. Upload a clear leaf photo.",
-          hi: "एआई फसल रोग पहचान खोल रहा हूँ। पत्ती की साफ फोटो अपलोड करें।",
-          mr: "एआय पीक रोग तपासणी उघडत आहे. पानाचा स्वच्छ फोटो अपलोड करा.",
-        },
-        lang
+        { en: "Opening Leaf Disease Scanner.", hi: "पत्ती रोग जांच कैमरा खोल रहा हूँ।", mr: "पानाचा रोग तपासणी कॅमेरा उघडत आहे." },
+        activeLang
       );
-    } else if (q.match(/irrigat|water|moisture|sensor|सिंचन|पाणी|ओलावा|ठिबक|सिंचाई|पानी|नमी/)) {
-      target = "/irrigation";
-      responseText = pickL10n(
-        {
-          en: "Opening Smart Irrigation planner and soil sensor log.",
-          hi: "स्मार्ट सिंचाई योजना और मिट्टी सेंसर लॉग खोल रहा हूँ।",
-          mr: "स्मार्ट सिंचन वेळापत्रक आणि माती सेंसर नोंदी उघडत आहे.",
-        },
-        lang
-      );
-    } else if (q.match(/advis|fertil|pesticide|spray|सल्ला|खत|फवारणी|सलाह|खाद|दवा/)) {
-      target = "/advisory";
-      responseText = pickL10n(
-        {
-          en: "Opening Smart Crop Advisory for fertilizer and treatment tips.",
-          hi: "खाद, कीटनाशक और उपचार के लिए स्मार्ट फसल सलाह खोल रहा हूँ।",
-          mr: "खत, कीटकनाशक आणि उपचारासाठी स्मार्ट पीक सल्ला उघडत आहे.",
-        },
-        lang
-      );
-    } else if (q.match(/market|sell|buy|shop|price|बाजार|विक्री|खरेदी|बाज़ार|मंडी|बेच|खरीद/)) {
+    } else if (lower.match(/mandi|market|price|sell|बाजार|भाव|मंडी|विक्री/)) {
       target = "/marketplace";
       responseText = pickL10n(
-        {
-          en: "Opening Farmer Marketplace to buy inputs or sell crops.",
-          hi: "कृषि उत्पाद खरीदने और फसल बेचने के लिए किसान बाज़ार खोल रहा हूँ।",
-          mr: "शेती साहित्य खरेदी आणि पीक विक्रीसाठी बाजारपेठ उघडत आहे.",
-        },
-        lang
+        { en: "Opening Mandi rates & market.", hi: "मंडी भाव और बाज़ार खोल रहा हूँ।", mr: "बाजारभाव आणि खरेदी-विक्री उघडत आहे." },
+        activeLang
       );
-    } else if (q.match(/financ|profit|loss|expense|income|money|हिशोब|नफा|तोटा|खर्च|उत्पन्न|वित्त|मुनाफा|हिसाब/)) {
-      target = "/finance";
-      const cached = loadSnapshot<{ income?: number; expense?: number; profit?: number }>("finance_summary");
-      if (cached?.data && typeof cached.data.profit === "number") {
-        responseText = pickL10n(
-          {
-            en: `Opening Financial Management. Current income ₹${cached.data.income}, expense ₹${cached.data.expense}, net profit ₹${cached.data.profit}.`,
-            hi: `वित्त प्रबंधन खोल रहा हूँ। कुल आय ₹${cached.data.income}, खर्च ₹${cached.data.expense}, शुद्ध लाभ ₹${cached.data.profit}।`,
-            mr: `शेती हिशोब उघडत आहे. एकूण उत्पन्न ₹${cached.data.income}, खर्च ₹${cached.data.expense}, निव्वळ नफा ₹${cached.data.profit}.`,
-          },
-          lang
-        );
-      } else {
-        responseText = pickL10n(
-          {
-            en: "Opening Financial Management ledger.",
-            hi: "खेती वित्त और लाभ-हानि खाता खोल रहा हूँ।",
-            mr: "शेती खर्च आणि नफा-तोटा हिशोब उघडत आहे.",
-          },
-          lang
-        );
-      }
-    } else if (q.match(/scheme|subsidy|pm-kisan|yojana|योजना|अनुदान|विमा|सब्सिडी|बीमा/)) {
+    } else if (lower.match(/scheme|subsidy|pm|योजना|अनुदान|सब्सिडी|विमा|बीमा/)) {
       target = "/schemes";
       responseText = pickL10n(
-        {
-          en: "Opening Government Agricultural Schemes directory.",
-          hi: "सरकारी कृषि योजनाएँ और सब्सिडी सूची खोल रहा हूँ।",
-          mr: "शासकीय कृषी योजना व अनुदान यादी उघडत आहे.",
-        },
-        lang
-      );
-    } else if (q.match(/analytic|health|history|predict|विश्लेषण|आरोग्य|इतिहास|स्वास्थ्य/)) {
-      target = "/analytics";
-      responseText = pickL10n(
-        {
-          en: "Opening Farm Analytics and crop health predictions.",
-          hi: "फसल स्वास्थ्य विश्लेषण और पूर्वानुमान खोल रहा हूँ।",
-          mr: "पीक आरोग्य विश्लेषण आणि अंदाज उघडत आहे.",
-        },
-        lang
-      );
-    } else if (q.match(/drone|gps|map|iot|ड्रोन|जीपीएस|नकाशा|नक्शा/)) {
-      target = "/farm";
-      responseText = pickL10n(
-        {
-          en: "Opening GPS Farm Map, IoT sensors, and Drone survey hub.",
-          hi: "जीपीएस खेत नक्शा, सेंसर और ड्रोन सर्वेक्षण खोल रहा हूँ।",
-          mr: "जीपीएस शेत नकाशा, आयओटी सेंसर आणि ड्रोन केंद्र उघडत आहे.",
-        },
-        lang
-      );
-    } else if (q.match(/offline|sync|ऑफलाइन|सिंक|ऑफ़लाइन/)) {
-      target = "/offline";
-      responseText = pickL10n(
-        {
-          en: "Opening Offline Support and sync queue.",
-          hi: "ऑफ़लाइन सहायता और सिंक कतार खोल रहा हूँ।",
-          mr: "ऑफलाइन सहाय्य आणि सिंक यादी उघडत आहे.",
-        },
-        lang
-      );
-    } else {
-      responseText = pickL10n(
-        {
-          en: "Try asking about weather, crop disease, irrigation, advisory, market, finance, schemes, or drone map.",
-          hi: "मौसम, रोग जाँच, सिंचाई, सलाह, बाज़ार, वित्त, योजना या ड्रोन नक्शा के बारे में पूछें।",
-          mr: "हवामान, पीक रोग, सिंचन, सल्ला, बाजारपेठ, हिशोब, योजना किंवा ड्रोन नकाशाबद्दल विचारा.",
-        },
-        lang
+        { en: "Opening Government Schemes.", hi: "सरकारी कृषि योजनाएँ खोल रहा हूँ।", mr: "सरकारी शेती योजना उघडत आहे." },
+        activeLang
       );
     }
 
     setReply(responseText);
     setRouteTarget(target);
-    speakText(responseText, lang);
+    triggerSpeak(responseText, activeLang);
   };
 
   const startMic = () => {
@@ -208,9 +301,9 @@ export function VoiceAssistant({
       setReply(
         pickL10n(
           {
-            en: "Voice microphone is not supported in this browser. Type or tap a command below.",
-            hi: "इस ब्राउज़र में माइक्रोफ़ोन समर्थित नहीं है। नीचे लिखें या विकल्प चुनें।",
-            mr: "या ब्राउझरमध्ये माइक समर्थित नाही. खाली टाइप करा किंवा पर्याय निवडा.",
+            en: "Microphone not supported in this browser. Tap a question below to hear the voice answer.",
+            hi: "इस ब्राउज़र में माइक समर्थित नहीं है। आवाज़ में सुनने के लिए नीचे प्रश्न पर टैप करें।",
+            mr: "या ब्राउझरमध्ये माइक उपलब्ध नाही. आवाजात ऐकण्यासाठी खालील प्रश्नावर टॅप करा.",
           },
           lang
         )
@@ -218,8 +311,10 @@ export function VoiceAssistant({
       return;
     }
 
+    stopSpeaking();
+    setSpeaking(false);
     const rec = new SpeechRec();
-    rec.lang = VOICE_LANG_CODE[lang];
+    rec.lang = VOICE_LANG_CODE[voiceLang];
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     setListening(true);
@@ -233,51 +328,116 @@ export function VoiceAssistant({
     rec.start();
   };
 
+  const switchVoiceLang = (next: Lang) => {
+    setVoiceLang(next);
+    const greeting = pickL10n(
+      {
+        en: "English voice ready. Tap the mic and ask.",
+        hi: "हिन्दी आवाज़ तैयार है। माइक दबाकर पूछें।",
+        mr: "मराठी आवाज तयार आहे. माइक दाबून विचारा.",
+      },
+      next
+    );
+    setReply(greeting);
+    triggerSpeak(greeting, next);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
-      <div className="w-full max-w-lg rounded-3xl border border-emerald-900/15 bg-white p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 backdrop-blur-xs sm:items-center">
+      <div className="animate-fade-up w-full max-w-lg rounded-md border border-green-600/25 bg-white p-6 shadow-2xl dark:border-[#163621] dark:bg-[#000000]">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
+            <div className="flex h-10 w-10 items-center justify-center rounded-sm bg-[#A5F02F] text-neutral-950 shadow-sm">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
-                {pickL10n({ en: "Voice Assistant", hi: "वॉइस असिस्टेंट", mr: "आवाज सहाय्यक" }, lang)}
+              <h2 className="text-base font-extrabold text-neutral-950 dark:text-white">
+                {pickL10n(
+                  { en: "Marathi & Hindi Voice Helper", hi: "मराठी व हिन्दी आवाज़ सहायक", mr: "मराठी व हिंदी आवाज सहाय्यक" },
+                  voiceLang
+                )}
               </h2>
-              <p className="text-xs text-slate-500">मराठी • हिन्दी • English ({VOICE_LANG_CODE[lang]})</p>
+              <p className="text-xs text-green-700 dark:text-[#A5F02F]">
+                {VOICE_LANG_CODE[voiceLang]} • Voice Bot (Separate from Chatbot)
+              </p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+          <button
+            onClick={() => {
+              stopSpeaking();
+              setSpeaking(false);
+              onClose();
+            }}
+            className="rounded-sm p-2 text-neutral-500 hover:bg-green-50 dark:text-green-300 dark:hover:bg-[#070B08]"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="mt-5 flex flex-col items-center gap-3 rounded-2xl bg-emerald-50/70 p-5 text-center">
+        {/* 1-Tap Marathi / Hindi / English Voice Language Selector (Voice Bot Only) */}
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          {(
+            [
+              { code: "mr" as const, label: "मराठी आवाज" },
+              { code: "hi" as const, label: "हिन्दी आवाज़" },
+              { code: "en" as const, label: "English" },
+            ]
+          ).map((item) => (
+            <button
+              key={item.code}
+              type="button"
+              onClick={() => switchVoiceLang(item.code)}
+              className={`rounded-sm px-3 py-2 text-xs font-bold transition ${
+                voiceLang === item.code
+                  ? "bg-[#A5F02F] text-neutral-950 shadow-sm"
+                  : "border border-green-700/20 bg-green-50/70 text-green-950 hover:bg-green-100 dark:border-[#163621] dark:bg-[#070B08] dark:text-[#A7B9AC] dark:hover:text-white"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Large Tap-to-Speak Microphone Zone */}
+        <div className="mt-4 flex flex-col items-center gap-3 rounded-md border border-green-600/15 bg-green-50/60 p-5 text-center dark:border-[#163621] dark:bg-[#070B08]">
           <button
             onClick={startMic}
-            className={`flex h-16 w-16 items-center justify-center rounded-full shadow-md transition ${
+            className={`flex h-16 w-16 items-center justify-center rounded-md shadow-lg transition ${
               listening
                 ? "animate-pulse bg-rose-600 text-white"
-                : "bg-emerald-700 text-white hover:bg-emerald-800"
+                : "bg-[#A5F02F] text-neutral-950 hover:scale-105 hover:bg-[#b7f655]"
             }`}
           >
             {listening ? <MicOff className="h-7 w-7" /> : <Mic className="h-7 w-7" />}
           </button>
-          <p className="text-sm font-medium text-emerald-950">
+
+          {(listening || speaking) && (
+            <div className="flex h-4 items-end gap-1" aria-hidden="true">
+              <span className="h-3 w-1 rounded-sm bg-green-600 animate-sound-bar dark:bg-[#A5F02F]" />
+              <span className="h-4 w-1 rounded-sm bg-green-600 animate-sound-bar dark:bg-[#A5F02F]" style={{ animationDelay: "0.15s" }} />
+              <span className="h-2.5 w-1 rounded-sm bg-green-600 animate-sound-bar dark:bg-[#A5F02F]" style={{ animationDelay: "0.3s" }} />
+              <span className="h-4 w-1 rounded-sm bg-green-600 animate-sound-bar dark:bg-[#A5F02F]" style={{ animationDelay: "0.45s" }} />
+            </div>
+          )}
+
+          <p className="text-sm font-semibold text-green-950 dark:text-green-100">
             {listening
-              ? pickL10n({ en: "Listening...", hi: "सुन रहा हूँ...", mr: "ऐकत आहे..." }, lang)
+              ? pickL10n({ en: "Listening...", hi: "सुन रहा हूँ, बोलिए...", mr: "ऐकत आहे, बोला..." }, voiceLang)
+              : thinking
+              ? pickL10n({ en: "Checking your farm...", hi: "खेती जानकारी देख रहा हूँ...", mr: "शेती माहिती तपासत आहे..." }, voiceLang)
               : pickL10n(
                   {
-                    en: "Tap the mic and speak in Marathi, Hindi, or English",
-                    hi: "माइक दबाएँ और मराठी, हिन्दी या अंग्रेज़ी में बोलें",
-                    mr: "माइक दाबा आणि मराठी, हिंदी किंवा इंग्रजीत बोला",
+                    en: "Tap the green mic & speak naturally",
+                    hi: "हरा माइक दबाएँ और बोलकर पूछें",
+                    mr: "हिरवा माइक दाबा आणि मराठीत बोला",
                   },
-                  lang
+                  voiceLang
                 )}
           </p>
         </div>
 
+        {/* Type or Tap a Quick Voice Prompt */}
         <form
           className="mt-4 flex gap-2"
           onSubmit={(e) => {
@@ -289,22 +449,22 @@ export function VoiceAssistant({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={pickL10n(
-              { en: "Or type a question...", hi: "या प्रश्न लिखें...", mr: "किंवा प्रश्न टाइप करा..." },
-              lang
+              { en: "Ask about water, rain, fertilizer...", hi: "सिंचाई, बारिश, खाद पूछें...", mr: "पाणी, पाऊस, खत विचारा..." },
+              voiceLang
             )}
             className="input"
           />
-          <button type="submit" className="btn-primary px-3.5">
+          <button type="submit" disabled={thinking} className="btn-primary px-4">
             <Send className="h-4 w-4" />
           </button>
         </form>
 
-        <div className="mt-3 flex flex-wrap gap-2">
-          {QUICK_PROMPTS[lang].map((prompt) => (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {QUICK_PROMPTS[voiceLang].map((prompt) => (
             <button
               key={prompt}
               onClick={() => handleCommand(prompt)}
-              className="rounded-full border border-emerald-800/15 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+              className="rounded-sm border border-green-700/20 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-950 transition hover:bg-lime-200 dark:border-[#163621] dark:bg-[#070B08] dark:text-[#A7B9AC] dark:hover:text-white"
             >
               {prompt}
             </button>
@@ -312,16 +472,31 @@ export function VoiceAssistant({
         </div>
 
         {reply && (
-          <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+          <div className="mt-4 rounded-md border border-green-600/25 bg-green-50/70 p-4 dark:border-[#163621] dark:bg-[#070B08]">
             <div className="flex items-start justify-between gap-2">
-              <p className="text-sm text-slate-800">{reply}</p>
-              <button
-                onClick={() => speakText(reply, lang)}
-                className="shrink-0 rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-100"
-                title="Replay voice"
-              >
-                <Volume2 className="h-4 w-4" />
-              </button>
+              <p className="text-sm font-medium leading-relaxed text-neutral-900 dark:text-green-50">{reply}</p>
+              <div className="flex shrink-0 gap-1">
+                {speaking ? (
+                  <button
+                    onClick={() => {
+                      stopSpeaking();
+                      setSpeaking(false);
+                    }}
+                    className="rounded-sm bg-rose-100 p-2 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                    title="Stop voice"
+                  >
+                    <VolumeX className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => triggerSpeak(reply, voiceLang)}
+                    className="rounded-sm bg-[#A5F02F] p-2 text-neutral-950 hover:bg-[#b7f655]"
+                    title="Play Marathi/Hindi voice"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
             </div>
             {routeTarget && (
               <button
@@ -329,12 +504,13 @@ export function VoiceAssistant({
                   router.push(routeTarget);
                   onClose();
                 }}
-                className="btn-primary mt-3 w-full"
+                className="btn-lime mt-3 w-full"
               >
                 {pickL10n(
-                  { en: `Go to ${routeTarget}`, hi: `${routeTarget} खोलें`, mr: `${routeTarget} उघडा` },
-                  lang
+                  { en: `Open ${routeTarget}`, hi: `${routeTarget} खोलें`, mr: `${routeTarget} उघडा` },
+                  voiceLang
                 )}
+                <ArrowUpRight className="h-4 w-4" />
               </button>
             )}
           </div>

@@ -22,18 +22,15 @@ import reactor.core.publisher.Mono;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class JwtGatewayFilter implements GlobalFilter {
   private final SecretKey key;
-  private final String instance;
 
-  public JwtGatewayFilter(
-      @Value("${shetisutra.jwt.secret}") String secret,
-      @Value("${shetisutra.instance:gateway}") String instance) {
+  public JwtGatewayFilter(@Value("${shetisutra.jwt.secret}") String secret) {
     this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-    this.instance = instance;
   }
 
   @Override
   public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-    exchange.getResponse().getHeaders().set("X-Gateway-Instance", instance);
+    String host = System.getenv("HOSTNAME");
+    exchange.getResponse().getHeaders().set("X-Gateway-Instance", host != null ? host : "gateway");
     String path = exchange.getRequest().getPath().value();
     HttpMethod method = exchange.getRequest().getMethod();
     if (method == HttpMethod.OPTIONS || isPublic(path, method)) {
@@ -55,7 +52,18 @@ public class JwtGatewayFilter implements GlobalFilter {
     if (path.startsWith("/actuator/health") || path.equals("/api/health")) {
       return true;
     }
-    return method == HttpMethod.POST && (path.equals("/api/auth/login") || path.equals("/api/auth/register"));
+    if (method == HttpMethod.GET && path.equals("/api/ai/learning/quiz")) {
+      return true;
+    }
+    return method == HttpMethod.POST
+        && (path.equals("/api/auth/login")
+            || path.equals("/api/auth/register")
+            || path.equals("/api/auth/otp/request")
+            || path.equals("/api/auth/otp/verify")
+            || path.equals("/api/auth/forgot-password/request")
+            || path.equals("/api/auth/forgot-password/reset")
+            || path.equals("/api/ai/learning/ask")
+            || path.equals("/api/ai/chat"));
   }
 
   private Mono<Void> unauthorized(ServerWebExchange exchange) {

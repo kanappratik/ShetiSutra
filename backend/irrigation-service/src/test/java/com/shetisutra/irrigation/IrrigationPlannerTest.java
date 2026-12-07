@@ -1,6 +1,7 @@
 package com.shetisutra.irrigation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -9,9 +10,11 @@ import org.junit.jupiter.api.Test;
 
 class IrrigationPlannerTest {
   @Test
-  void dripOnionUsesLessWaterThanFlood() {
-    Map<String, Object> drip = IrrigationPlanner.plan("onion", "loam", 1, "drip", 30.0, 0.0);
-    Map<String, Object> flood = IrrigationPlanner.plan("onion", "loam", 1, "flood", 30.0, 0.0);
+  void dripOnionUsesLessWaterThanFloodAndWorksWithoutSensor() {
+    Map<String, Object> drip = IrrigationPlanner.plan("onion", "loam", 1, "drip", "flowering", null, 0.0, null);
+    Map<String, Object> flood = IrrigationPlanner.plan("onion", "loam", 1, "flood", "flowering", null, 0.0, null);
+    assertFalse((Boolean) drip.get("sensorUsed"));
+    assertTrue(((Number) drip.get("waterSavedPct")).intValue() > 0);
     assertTrue(((Number) drip.get("litersPerIrrigation")).longValue()
         < ((Number) flood.get("litersPerIrrigation")).longValue());
   }
