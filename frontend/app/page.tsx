@@ -27,6 +27,7 @@ import { apiRequest, mutateWithOfflineQueue } from "@/lib/api";
 import { CROPS, L10n, pickL10n, UI_TEXT } from "@/lib/i18n";
 import { openPrintableFarmReport } from "@/lib/report";
 import { saveSnapshot } from "@/lib/offline";
+import { FarmInputPlanner } from "@/components/FarmInputPlanner";
 import { FarmCharts } from "@/components/FarmCharts";
 import { SeedToHarvestHero } from "@/components/SeedToHarvestHero";
 
@@ -545,97 +546,8 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* ShetiSutra Central AI Intelligence Card */}
-          <div className="card flex flex-1 flex-col justify-between gap-3 p-5">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-[#A5F02F] text-[#050805]">
-                    <Cpu className="h-4 w-4" />
-                  </div>
-                  <h2 className="text-base font-bold text-[#0D2414] dark:text-white">
-                    {pickL10n({ en: "AI Farm Intelligence", hi: "AI खेत बुद्धिमत्ता", mr: "AI शेत बुद्धिमत्ता" }, lang)}
-                  </h2>
-                </div>
-                <span className="rounded-sm bg-[#143B25] px-2.5 py-1 text-[10px] font-bold uppercase text-[#A5F02F]">
-                  {pickL10n({ en: "Live Telemetry", hi: "लाइव डेटा", mr: "थेट माहिती" }, lang)}
-                </span>
-              </div>
-
-              {!token ? (
-                <p className="rounded-sm border border-[#d1e3d6] bg-[#f4f9f5] p-3.5 text-xs text-[#36503e] dark:border-[#164028] dark:bg-[#050805] dark:text-[#A7B9AC]">
-                  {pickL10n(
-                    {
-                      en: "Use Login above to unlock live AI yield, satellite NDVI, pest risk, and spray predictions for your plots.",
-                      hi: "अपने खेत के AI उत्पादन, सैटेलाइट NDVI, रोग जोखिम व स्प्रे पूर्वानुमान के लिए ऊपर लॉगिन करें।",
-                      mr: "तुमच्या शेतातील AI उत्पादन, उपग्रह NDVI, रोग धोका व फवारणी माहितीसाठी वर लॉगिन करा.",
-                    },
-                    lang
-                  )}
-                </p>
-              ) : (
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-sm border border-[#d1e3d6] bg-[#f4f9f5] p-3 dark:border-[#164028] dark:bg-[#050805]">
-                    <div className="text-xs font-semibold text-[#4b6352] dark:text-[#A7B9AC]">ML Yield Est.</div>
-                    <div className="mt-1 text-sm font-bold text-[#15803d] dark:text-[#A5F02F]">
-                      {aiBrief?.predictions?.yieldPrediction?.estimatedQtlPerAcre
-                        ? `${aiBrief.predictions.yieldPrediction.estimatedQtlPerAcre} qtl/ac`
-                        : aiLoading
-                        ? "Analyzing..."
-                        : "Ready in AI Tools"}
-                    </div>
-                  </div>
-                  <div className="rounded-sm border border-[#d1e3d6] bg-[#f4f9f5] p-3 dark:border-[#164028] dark:bg-[#050805]">
-                    <div className="text-xs font-semibold text-[#4b6352] dark:text-[#A7B9AC]">Disease / Pest Risk</div>
-                    <div className="mt-1 text-sm font-bold text-[#0D2414] dark:text-white">
-                      {aiBrief?.predictions?.riskPredictions
-                        ? `${aiBrief.predictions.riskPredictions.diseaseRiskPct}% / ${aiBrief.predictions.riskPredictions.pestOutbreakRiskPct}%`
-                        : aiLoading
-                        ? "Scanning..."
-                        : "Low"}
-                    </div>
-                  </div>
-                  <div className="rounded-sm border border-[#d1e3d6] bg-[#f4f9f5] p-3 dark:border-[#164028] dark:bg-[#050805]">
-                    <div className="text-xs font-semibold text-[#4b6352] dark:text-[#A7B9AC]">Spray Window</div>
-                    <div className="mt-1 truncate text-sm font-bold text-[#19C765]">
-                      {aiBrief?.predictions?.smartSprayingAdvisor?.status || (aiLoading ? "Checking..." : "READY")}
-                    </div>
-                  </div>
-                  <div className="rounded-sm border border-[#d1e3d6] bg-[#f4f9f5] p-3 dark:border-[#164028] dark:bg-[#050805]">
-                    <div className="text-xs font-semibold text-[#4b6352] dark:text-[#A7B9AC]">Satellite Stress</div>
-                    <div className="mt-1 truncate text-sm font-bold text-[#0D2414] dark:text-white">
-                      {aiBrief?.satellite?.cropStressStatus || "Normal"}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {token && aiBrief?.recommendations?.[0] && (
-              <div className="rounded-sm border border-[#d1e3d6] bg-[#eef6f0] p-3 text-xs dark:border-[#164028] dark:bg-[#070B08]">
-                <div className="font-bold text-[#15803d] dark:text-[#A5F02F]">
-                  {aiBrief.recommendations[0].category}
-                </div>
-                <p className="mt-0.5 leading-relaxed text-[#0D2414] dark:text-white">
-                  {pickL10n(aiBrief.recommendations[0].recommendation, lang)}
-                </p>
-              </div>
-            )}
-
-            {token && aiBrief?.predictions?.smartSprayingAdvisor?.guidance && (
-              <div className="rounded-sm border border-[#d1e3d6] bg-[#f4f9f5] p-3 text-xs text-[#36503e] dark:border-[#164028] dark:bg-[#050805] dark:text-[#A7B9AC]">
-                <span className="font-bold text-[#15803d] dark:text-[#19C765]">Spray Advisory: </span>
-                {pickL10n(aiBrief.predictions.smartSprayingAdvisor.guidance, lang)}
-              </div>
-            )}
-
-            {weather?.alerts?.[0] && (
-              <div className="flex items-center gap-1.5 rounded-sm bg-amber-100/80 px-3 py-2 text-xs font-semibold text-amber-950 dark:bg-amber-950/50 dark:text-amber-200">
-                <Bell className="h-3.5 w-3.5 shrink-0" />
-                <span>{pickL10n(weather.alerts[0].text, lang)}</span>
-              </div>
-            )}
-          </div>
+          {/* Brand-New Seed Rate, 50kg Bag & Companion Bio-Shield Calculator */}
+          <FarmInputPlanner lang={lang} initialCrop={quickCrop} initialAcres={quickAcres} />
         </div>
       </section>
 

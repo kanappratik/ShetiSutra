@@ -32,4 +32,9 @@ public final class CurrentUser {
     Object lang = claims().get("lang");
     return lang == null ? "mr" : lang.toString();
   }
+
+  public static boolean isAdmin() {
+    Object role = claims().get("role");
+    return role != null && "ADMIN".equals(role.toString());
+  }
 }

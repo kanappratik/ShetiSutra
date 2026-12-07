@@ -29,6 +29,7 @@ public class AuthService {
   private static final int MAX_VERIFY_ATTEMPTS = 5;
 
   private final FarmerRepository farmers;
+  private final AdminAccountRepository adminAccounts;
   private final FarmerDocumentRepository farmerDocs;
   private final OtpCodeRepository otpCodes;
   private final NotificationLogRepository logs;
@@ -38,10 +39,10 @@ public class AuthService {
   private final JwtService jwt;
   private final SecureRandom random = new SecureRandom();
   private final String configuredAdminEmail;
-  private final String configuredAdminPhone;
 
   public AuthService(
       FarmerRepository farmers,
+      AdminAccountRepository adminAccounts,
       FarmerDocumentRepository farmerDocs,
       OtpCodeRepository otpCodes,
       NotificationLogRepository logs,
@@ -49,9 +50,9 @@ public class AuthService {
       StringRedisTemplate redis,
       PasswordEncoder encoder,
       JwtService jwt,
-      @Value("${shetisutra.admin.email:kanappratik@gmail.com}") String configuredAdminEmail,
-      @Value("${shetisutra.admin.phone:9359801972}") String configuredAdminPhone) {
+      @Value("${shetisutra.admin.email:kanappratik@gmail.com}") String configuredAdminEmail) {
     this.farmers = farmers;
+    this.adminAccounts = adminAccounts;
     this.farmerDocs = farmerDocs;
     this.otpCodes = otpCodes;
     this.logs = logs;
@@ -60,7 +61,6 @@ public class AuthService {
     this.encoder = encoder;
     this.jwt = jwt;
     this.configuredAdminEmail = configuredAdminEmail == null ? "" : configuredAdminEmail.trim();
-    this.configuredAdminPhone = configuredAdminPhone == null ? "" : configuredAdminPhone.replaceAll("\\D", "");
   }
 
   public Map<String, Object> register(AuthController.RegisterRequest req) {
@@ -572,43 +572,86 @@ public class AuthService {
     return Map.of("deleted", true, "id", id);
   }
 
-  private boolean isAdminOperator(Farmer farmer) {
-    if (farmer == null) return false;
-    if (!configuredAdminEmail.isBlank()
-        && farmer.getEmail() != null
-        && farmer.getEmail().trim().equalsIgnoreCase(configuredAdminEmail)) {
-      return true;
-    }
-    if (!configuredAdminPhone.isBlank()
-        && farmer.getPhone() != null
-        && farmer.getPhone().replaceAll("\\D", "").endsWith(configuredAdminPhone)) {
-      return true;
-    }
-    return false;
-  }
-
-  private Farmer requireAdmin() {
-    Farmer operator = required();
-    if (!isAdminOperator(operator)) {
+  private String normalizeAdminDomainEmail(String rawEmail) {
+    String clean = rawEmail == null ? "" : rawEmail.trim().toLowerCase();
+    if (!clean.matches("^[a-z0-9._-]{2,60}@shetisutra\\.com$")) {
       throw new ApiException(
-          HttpStatus.FORBIDDEN,
-          "Admin access is restricted to the configured admin email (" + maskEmail(configuredAdminEmail) + ").");
+          HttpStatus.BAD_REQUEST,
+          "Admin email must follow name@shetisutra.com format (e.g. pratik@shetisutra.com).");
     }
-    return operator;
+    return clean;
   }
 
-  private String resolveAdminInbox(Farmer admin) {
-    if (!configuredAdminEmail.isBlank()) return configuredAdminEmail;
-    return blankToNull(admin.getEmail());
+  public Map<String, Object> registerAdmin(AuthController.AdminRegisterRequest req) {
+    String email = normalizeAdminDomainEmail(req.email());
+    if (adminAccounts.existsByEmailIgnoreCase(email)) {
+      throw new ApiException(HttpStatus.CONFLICT, "This @shetisutra.com admin account already exists. Please sign in.");
+    }
+    AdminAccount admin = new AdminAccount();
+    admin.setName(req.name().trim());
+    admin.setEmail(email);
+    String inbox = blankToNull(req.notificationEmail()) != null
+        ? req.notificationEmail().trim()
+        : blankToNull(configuredAdminEmail);
+    admin.setNotificationEmail(inbox);
+    admin.setPasswordHash(encoder.encode(req.password()));
+    AdminAccount saved = adminAccounts.save(admin);
+    return adminTokenResponse(saved);
+  }
+
+  public Map<String, Object> loginAdmin(AuthController.AdminLoginRequest req) {
+    String email = normalizeAdminDomainEmail(req.email());
+    AdminAccount admin = adminAccounts.findByEmailIgnoreCase(email)
+        .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Admin account not found or invalid credentials."));
+    if (!encoder.matches(req.password(), admin.getPasswordHash())) {
+      throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid admin credentials.");
+    }
+    return adminTokenResponse(admin);
+  }
+
+  private Map<String, Object> adminTokenResponse(AdminAccount admin) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("token", jwt.generateAdmin(admin.getId(), admin.getEmail(), admin.getName()));
+    body.put("admin", adminView(admin));
+    return body;
+  }
+
+  private static Map<String, Object> adminView(AdminAccount admin) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("id", admin.getId());
+    m.put("name", admin.getName());
+    m.put("email", admin.getEmail());
+    m.put("notificationEmail", admin.getNotificationEmail());
+    return m;
+  }
+
+  private AdminAccount requireAdmin() {
+    if (!CurrentUser.isAdmin()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Admin login (@shetisutra.com) is required.");
+    }
+    return adminAccounts.findById(CurrentUser.id())
+        .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Admin session invalid. Please sign in again."));
+  }
+
+  private String resolveAdminInbox(AdminAccount admin) {
+    if (admin != null && blankToNull(admin.getNotificationEmail()) != null) {
+      return admin.getNotificationEmail().trim();
+    }
+    return blankToNull(configuredAdminEmail);
   }
 
   public Map<String, Object> adminStatus() {
-    Farmer current = required();
-    boolean isAdmin = isAdminOperator(current);
+    if (!CurrentUser.isAdmin()) {
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("isAdmin", false);
+      out.put("admin", null);
+      return out;
+    }
+    AdminAccount admin = adminAccounts.findById(CurrentUser.id()).orElse(null);
     Map<String, Object> out = new LinkedHashMap<>();
-    out.put("isAdmin", isAdmin);
-    out.put("adminEmail", isAdmin ? resolveAdminInbox(current) : maskEmail(configuredAdminEmail));
-    out.put("currentEmail", current.getEmail());
+    out.put("isAdmin", admin != null);
+    out.put("admin", admin != null ? adminView(admin) : null);
+    out.put("auditEmail", admin != null ? resolveAdminInbox(admin) : null);
     return out;
   }
 
@@ -635,13 +678,13 @@ public class AuthService {
   }
 
   public Map<String, Object> verifyFarmerByAdmin(Long farmerId, AuthController.AdminVerifyRequest req) {
-    Farmer admin = requireAdmin();
+    AdminAccount admin = requireAdmin();
     Farmer target = farmers.findById(farmerId)
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
     boolean verified = req == null || req.verified() == null || Boolean.TRUE.equals(req.verified());
     target.setDataVerified(verified);
     target.setVerifiedAt(verified ? Instant.now() : null);
-    target.setVerifiedBy(verified ? (admin.getEmail() != null ? admin.getEmail() : admin.getName()) : null);
+    target.setVerifiedBy(verified ? admin.getEmail() : null);
     target.setVerificationNote(req != null ? blankToNull(req.note()) : null);
     Farmer saved = farmers.save(target);
     Map<String, Object> out = view(saved);
@@ -651,10 +694,7 @@ public class AuthService {
 
   @Transactional
   public Map<String, Object> deleteFarmerByAdmin(Long farmerId, String reason) {
-    Farmer admin = requireAdmin();
-    if (admin.getId().equals(farmerId)) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Admin cannot delete their own currently signed-in account.");
-    }
+    AdminAccount admin = requireAdmin();
     Farmer target = farmers.findById(farmerId)
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
 
@@ -676,7 +716,7 @@ public class AuthService {
     removedFacts.put("Data Verified Before Removal", Boolean.TRUE.equals(target.getDataVerified()) ? "Yes" : "No");
     removedFacts.put("Vault Docs Deleted", String.valueOf(docCount));
     removedFacts.put("Removal Reason", cleanReason);
-    removedFacts.put("Removed By Admin", admin.getEmail() != null ? admin.getEmail() : admin.getName());
+    removedFacts.put("Removed By Admin", admin.getName() + " (" + admin.getEmail() + ")");
     removedFacts.put("Removed At (UTC)", deletedAt);
 
     Map<String, Object> deletedSnapshot = new LinkedHashMap<>();
@@ -692,15 +732,15 @@ public class AuthService {
 
     String adminInbox = resolveAdminInbox(admin);
     String emailStatus = "SKIPPED_NO_ADMIN_EMAIL";
-    String providerInfo = "No admin email configured";
+    String providerInfo = "No admin inbox email configured";
     if (adminInbox != null) {
       String subject = "ShetiSutra Admin Audit: User Removed — " + target.getName() + " (#" + target.getId() + ")";
-      String body = "A registered farmer account has been permanently removed by Admin from ShetiSutra.\n"
+      String body = "A registered user account has been permanently removed by Admin (" + admin.getEmail() + ").\n"
           + "Removed user: " + target.getName() + " (Phone: " + target.getPhone()
           + (target.getEmail() != null ? ", Email: " + target.getEmail() : "") + ").\n"
           + "Reason: " + cleanReason;
       NotificationLog auditLog = dispatcher.sendRichEmail(
-          admin.getId(),
+          null,
           adminInbox,
           "USER_REMOVED",
           subject,
@@ -783,7 +823,7 @@ public class AuthService {
   }
 
   public Map<String, Object> me() {
-    return viewWithRole(required());
+    return view(required());
   }
 
   public Map<String, Object> update(AuthController.ProfileRequest req) {
@@ -810,7 +850,7 @@ public class AuthService {
         req.boundaryGeoJson(),
         req.notifySms(),
         req.notifyEmail());
-    return viewWithRole(farmers.save(farmer));
+    return view(farmers.save(farmer));
   }
 
   private Farmer required() {
@@ -882,13 +922,7 @@ public class AuthService {
   private Map<String, Object> token(Farmer farmer) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("token", jwt.generate(farmer.getId(), farmer.getPhone(), farmer.getName(), farmer.getLanguage()));
-    body.put("farmer", viewWithRole(farmer));
-    return body;
-  }
-
-  public Map<String, Object> viewWithRole(Farmer farmer) {
-    Map<String, Object> body = view(farmer);
-    body.put("isAdmin", isAdminOperator(farmer));
+    body.put("farmer", view(farmer));
     return body;
   }
 

@@ -13,7 +13,6 @@ import {
   ShoppingBag,
   GraduationCap,
   Landmark,
-  ShieldCheck,
 } from "lucide-react";
 import { Lang, L10n, pickL10n } from "@/lib/i18n";
 
@@ -97,13 +96,6 @@ const TOOL_CATEGORIES: ToolCategory[] = [
         icon: Landmark,
         title: { en: "Government Schemes", hi: "सरकारी योजनाएँ", mr: "सरकारी योजना" },
         desc: { en: "PM-KISAN, PMFBY insurance & subsidies", hi: "पीएम-किसान, बीमा व सब्सिडी अलर्ट", mr: "पीएम-किसान, पीक विमा व अनुदान" },
-      },
-      {
-        id: "admin-users",
-        href: "/admin",
-        icon: ShieldCheck,
-        title: { en: "Admin User Verification", hi: "एडमिन उपयोगकर्ता सत्यापन", mr: "अ‍ॅडमिन वापरकर्ता पडताळणी" },
-        desc: { en: "Verify user data, remove users & send admin audit email", hi: "किसान डेटा सत्यापित करें या हटाएँ (एडमिन ईमेल अलर्ट सहित)", mr: "वापरकर्ता डेटा तपासा, खाते काढा आणि अ‍ॅडमिन ईमेल मिळवा" },
       },
     ],
   },

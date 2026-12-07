@@ -39,6 +39,19 @@ public class JwtService {
         .compact();
   }
 
+  public String generateAdmin(long id, String email, String name) {
+    Instant now = Instant.now();
+    return Jwts.builder()
+        .subject(email)
+        .claim("uid", id)
+        .claim("name", name)
+        .claim("role", "ADMIN")
+        .issuedAt(Date.from(now))
+        .expiration(Date.from(now.plusMillis(expirationMs)))
+        .signWith(key)
+        .compact();
+  }
+
   public Claims parse(String token) {
     return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
   }

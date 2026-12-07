@@ -58,6 +58,8 @@ public class JwtGatewayFilter implements GlobalFilter {
     return method == HttpMethod.POST
         && (path.equals("/api/auth/login")
             || path.equals("/api/auth/register")
+            || path.equals("/api/auth/admin/login")
+            || path.equals("/api/auth/admin/register")
             || path.equals("/api/auth/otp/request")
             || path.equals("/api/auth/otp/verify")
             || path.equals("/api/auth/forgot-password/request")

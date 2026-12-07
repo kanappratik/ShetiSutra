@@ -96,6 +96,16 @@ public class AuthController {
     return auth.adminStatus();
   }
 
+  @PostMapping("/admin/register")
+  public Map<String, Object> adminRegister(@Valid @RequestBody AdminRegisterRequest request) {
+    return auth.registerAdmin(request);
+  }
+
+  @PostMapping("/admin/login")
+  public Map<String, Object> adminLogin(@Valid @RequestBody AdminLoginRequest request) {
+    return auth.loginAdmin(request);
+  }
+
   @GetMapping("/admin/farmers")
   public List<Map<String, Object>> adminListFarmers() {
     return auth.listFarmersForAdmin();
@@ -189,6 +199,16 @@ public class AuthController {
   public record AdminVerifyRequest(
       Boolean verified,
       String note) {}
+
+  public record AdminRegisterRequest(
+      @NotBlank String name,
+      @NotBlank String email,
+      String notificationEmail,
+      @Size(min = 6, max = 72) String password) {}
+
+  public record AdminLoginRequest(
+      @NotBlank String email,
+      @NotBlank String password) {}
 
   public record DocumentSaveRequest(
       String docType,

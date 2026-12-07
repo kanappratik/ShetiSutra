@@ -21,6 +21,7 @@ import {
   Bell,
   UserCheck,
   Cpu,
+  ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { apiRequest } from "@/lib/api";
@@ -356,6 +357,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="hidden sm:inline">{pickL10n(UI_TEXT.signIn, lang)}</span>
               </Link>
             )}
+
+            <Link
+              href="/admin"
+              className={`inline-flex h-9 items-center gap-1 rounded-md border px-2.5 text-xs font-bold transition ${
+                pathname === "/admin"
+                  ? "border-[#A5F02F] bg-[#A5F02F] text-[#000000]"
+                  : "border-[#c3d9c9] bg-white text-[#0D2414] hover:border-[#19C765] dark:border-[#164028] dark:bg-[#070B08] dark:text-[#C4D6CA] dark:hover:text-[#A5F02F]"
+              }`}
+              title="Admin Login / Register (person@shetisutra.com)"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-[#19C765]" />
+              <span className="hidden md:inline">Admin</span>
+            </Link>
           </div>
         </div>
       </header>

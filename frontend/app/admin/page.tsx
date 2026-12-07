@@ -6,29 +6,30 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileText,
+  Lock,
+  LogOut,
   Mail,
   MapPin,
   Phone,
   RefreshCw,
   Search,
-  ShieldAlert,
   ShieldCheck,
   Sprout,
   Trash2,
   UserCheck,
   XCircle,
 } from "lucide-react";
-import { useAuth } from "@/lib/auth-context";
-import { apiRequest, FarmerDoc, FarmerProfile } from "@/lib/api";
+import { FarmerDoc, FarmerProfile, getApiBase } from "@/lib/api";
+
+interface AdminUser {
+  id: number;
+  name: string;
+  email: string;
+  notificationEmail?: string | null;
+}
 
 interface AdminFarmer extends FarmerProfile {
   docCount?: number;
-}
-
-interface AdminStatusResponse {
-  isAdmin: boolean;
-  adminEmail?: string | null;
-  currentEmail?: string | null;
 }
 
 interface DeleteAuditResponse {
@@ -40,14 +41,40 @@ interface DeleteAuditResponse {
   providerInfo?: string | null;
 }
 
-export default function AdminUsersPage() {
-  const { farmer, token } = useAuth();
-  const [statusInfo, setStatusInfo] = useState<AdminStatusResponse | null>(null);
+const ADMIN_TOKEN_KEY = "shetisutra_admin_token";
+const ADMIN_USER_KEY = "shetisutra_admin_user";
+
+async function adminApi<T>(path: string, token: string | null, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+  const resp = await fetch(`${getApiBase()}${path}`, { ...init, headers });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(String(data.error || data.message || `Request failed (${resp.status})`));
+  }
+  return data as T;
+}
+
+export default function AdminPortalPage() {
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
+  const [auditEmail, setAuditEmail] = useState<string | null>(null);
+
+  // Separate Admin Login / Register state
+  const [authTab, setAuthTab] = useState<"login" | "register">("login");
+  const [regName, setRegName] = useState("");
+  const [emailInput, setEmailInput] = useState("");
+  const [notifEmailInput, setNotifEmailInput] = useState("kanappratik@gmail.com");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Registered Farmers directory & data verification / removal
   const [users, setUsers] = useState<AdminFarmer[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [userDocs, setUserDocs] = useState<FarmerDoc[]>([]);
   const [docsLoading, setDocsLoading] = useState(false);
-
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "pending" | "verified">("all");
   const [verifyNote, setVerifyNote] = useState("");
@@ -60,18 +87,60 @@ export default function AdminUsersPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [lastDeleteAudit, setLastDeleteAudit] = useState<DeleteAuditResponse | null>(null);
 
-  const loadAdminData = async () => {
-    if (!token) return;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const savedTok = localStorage.getItem(ADMIN_TOKEN_KEY);
+    const savedUsr = localStorage.getItem(ADMIN_USER_KEY);
+    if (savedTok) setAdminToken(savedTok);
+    if (savedUsr) {
+      try {
+        setAdminUser(JSON.parse(savedUsr) as AdminUser);
+      } catch {
+        // Ignore malformed cache
+      }
+    }
+  }, []);
+
+  const saveAdminSession = (tok: string, usr: AdminUser) => {
+    setAdminToken(tok);
+    setAdminUser(usr);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(ADMIN_TOKEN_KEY, tok);
+      localStorage.setItem(ADMIN_USER_KEY, JSON.stringify(usr));
+    }
+  };
+
+  const signOutAdmin = () => {
+    setAdminToken(null);
+    setAdminUser(null);
+    setUsers([]);
+    setSelectedId(null);
+    setNotice(null);
+    setError(null);
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(ADMIN_TOKEN_KEY);
+      localStorage.removeItem(ADMIN_USER_KEY);
+    }
+  };
+
+  const loadAdminUsers = async (tok = adminToken) => {
+    if (!tok) return;
     setLoading(true);
     setError(null);
     try {
-      const st = await apiRequest<AdminStatusResponse>("/api/auth/admin/status");
-      setStatusInfo(st);
+      const st = await adminApi<{ isAdmin: boolean; admin?: AdminUser; auditEmail?: string }>(
+        "/api/auth/admin/status",
+        tok
+      );
       if (!st.isAdmin) {
-        setUsers([]);
+        signOutAdmin();
+        setError("Session expired. Please sign in with your @shetisutra.com Admin account.");
         return;
       }
-      const list = await apiRequest<AdminFarmer[]>("/api/auth/admin/farmers");
+      if (st.admin) setAdminUser(st.admin);
+      setAuditEmail(st.auditEmail || st.admin?.notificationEmail || null);
+
+      const list = await adminApi<AdminFarmer[]>("/api/auth/admin/farmers", tok);
       setUsers(list || []);
       if (list && list.length > 0) {
         const keep = selectedId && list.some((u) => u.id === selectedId) ? selectedId : list[0].id;
@@ -87,11 +156,45 @@ export default function AdminUsersPage() {
   };
 
   useEffect(() => {
-    if (token) {
-      void loadAdminData();
+    if (adminToken) {
+      void loadAdminUsers(adminToken);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [adminToken]);
+
+  const handleAdminAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!cleanEmail.endsWith("@shetisutra.com")) {
+      setError("Admin email must end with @shetisutra.com (e.g. pratik@shetisutra.com).");
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const endpoint = authTab === "register" ? "/api/auth/admin/register" : "/api/auth/admin/login";
+      const payload =
+        authTab === "register"
+          ? {
+              name: regName.trim(),
+              email: cleanEmail,
+              notificationEmail: notifEmailInput.trim() || null,
+              password: passwordInput,
+            }
+          : { email: cleanEmail, password: passwordInput };
+      const res = await adminApi<{ token: string; admin: AdminUser }>(endpoint, null, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      saveAdminSession(res.token, res.admin);
+      setPasswordInput("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Admin authentication failed.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   const selectedUser = useMemo(
     () => users.find((u) => u.id === selectedId) || null,
@@ -99,7 +202,7 @@ export default function AdminUsersPage() {
   );
 
   useEffect(() => {
-    if (!selectedUser || !statusInfo?.isAdmin) {
+    if (!selectedUser || !adminToken) {
       setUserDocs([]);
       return;
     }
@@ -107,11 +210,11 @@ export default function AdminUsersPage() {
     setConfirmDeleteId(null);
     setRemoveReason("");
     setDocsLoading(true);
-    apiRequest<FarmerDoc[]>(`/api/auth/admin/farmers/${selectedUser.id}/documents`)
+    adminApi<FarmerDoc[]>(`/api/auth/admin/farmers/${selectedUser.id}/documents`, adminToken)
       .then((docs) => setUserDocs(docs || []))
       .catch(() => setUserDocs([]))
       .finally(() => setDocsLoading(false));
-  }, [selectedUser?.id, statusInfo?.isAdmin]);
+  }, [selectedUser?.id, adminToken]);
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -130,13 +233,14 @@ export default function AdminUsersPage() {
   }, [users, search, filterMode]);
 
   const toggleVerification = async (verified: boolean) => {
-    if (!selectedUser) return;
+    if (!selectedUser || !adminToken) return;
     setBusyAction(true);
     setError(null);
     setNotice(null);
     try {
-      const updated = await apiRequest<AdminFarmer>(
+      const updated = await adminApi<AdminFarmer>(
         `/api/auth/admin/farmers/${selectedUser.id}/verify`,
+        adminToken,
         {
           method: "POST",
           body: JSON.stringify({ verified, note: verifyNote.trim() || null }),
@@ -156,7 +260,7 @@ export default function AdminUsersPage() {
   };
 
   const removeSelectedUser = async () => {
-    if (!selectedUser) return;
+    if (!selectedUser || !adminToken) return;
     if (confirmDeleteId !== selectedUser.id) {
       setConfirmDeleteId(selectedUser.id);
       return;
@@ -167,13 +271,14 @@ export default function AdminUsersPage() {
     setLastDeleteAudit(null);
     try {
       const qs = removeReason.trim() ? `?reason=${encodeURIComponent(removeReason.trim())}` : "";
-      const res = await apiRequest<DeleteAuditResponse>(
+      const res = await adminApi<DeleteAuditResponse>(
         `/api/auth/admin/farmers/${selectedUser.id}${qs}`,
+        adminToken,
         { method: "DELETE" }
       );
       setLastDeleteAudit(res);
       setNotice(
-        `User ${res.deletedUser.name} (#${res.deletedUser.id}) deleted. Admin audit email: ${res.adminEmailStatus} (${res.adminEmailTarget || "no admin email"}).`
+        `User ${res.deletedUser.name} (#${res.deletedUser.id}) deleted. Audit email status: ${res.adminEmailStatus} (${res.adminEmailTarget || "no inbox configured"}).`
       );
       setUsers((prev) => prev.filter((u) => u.id !== selectedUser.id));
       setSelectedId(null);
@@ -185,35 +290,139 @@ export default function AdminUsersPage() {
     }
   };
 
-  if (!token) {
+  // Dedicated Admin Register / Login Gate (name@shetisutra.com + password)
+  if (!adminToken || !adminUser) {
     return (
-      <div className="card mx-auto max-w-md space-y-4 p-6 text-center">
-        <ShieldCheck className="mx-auto h-10 w-10 text-[#19C765]" />
-        <h1 className="text-xl font-extrabold text-[#0D2414] dark:text-white">
-          Admin User Verification Console
-        </h1>
-        <p className="text-xs text-[#4F6B57] dark:text-[#C4D6CA]">
-          Sign in with your configured Admin email account to verify farmer profile/document data or remove accounts with email audit notifications.
-        </p>
-        <Link href="/login" className="btn-lime w-full text-xs">
-          Login as Admin
-        </Link>
-      </div>
-    );
-  }
+      <div className="mx-auto max-w-md py-6">
+        <div className="card space-y-5 p-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-md bg-[#A5F02F] text-[#000000]">
+              <ShieldCheck className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="text-xl font-extrabold text-[#0D2414] dark:text-white">
+                ShetiSutra Admin Portal
+              </h1>
+              <p className="text-xs text-[#4F6B57] dark:text-[#8aa393]">
+                Dedicated <code className="text-[#19C765]">person@shetisutra.com</code> Access • User Data Verification &amp; Removal
+              </p>
+            </div>
+          </div>
 
-  if (statusInfo && !statusInfo.isAdmin) {
-    return (
-      <div className="card mx-auto max-w-lg space-y-3 border-amber-500/40 p-6 text-center">
-        <ShieldAlert className="mx-auto h-10 w-10 text-amber-500" />
-        <h1 className="text-xl font-extrabold text-[#0D2414] dark:text-white">Admin Access Restricted</h1>
-        <p className="text-xs leading-relaxed text-[#4F6B57] dark:text-[#C4D6CA]">
-          Signed in as <strong>{farmer?.email || farmer?.phone}</strong>. Only the configured Admin account{" "}
-          {statusInfo.adminEmail ? `(${statusInfo.adminEmail})` : "(ADMIN_EMAIL / SMTP_USERNAME in .env)"} can verify or delete registered users.
-        </p>
-        <Link href="/" className="btn-secondary inline-flex text-xs">
-          Back to Dashboard
-        </Link>
+          <div className="grid grid-cols-2 gap-1 rounded-md border border-[#c8ded0] bg-[#eef6f0] p-1 dark:border-[#164028] dark:bg-[#000000]">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab("login");
+                setError(null);
+              }}
+              className={`rounded-sm py-2 text-xs font-bold transition ${
+                authTab === "login"
+                  ? "bg-[#A5F02F] text-[#000000]"
+                  : "text-[#36503e] hover:text-[#0D2414] dark:text-[#C4D6CA] dark:hover:text-white"
+              }`}
+            >
+              Admin Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab("register");
+                setError(null);
+              }}
+              className={`rounded-sm py-2 text-xs font-bold transition ${
+                authTab === "register"
+                  ? "bg-[#A5F02F] text-[#000000]"
+                  : "text-[#36503e] hover:text-[#0D2414] dark:text-[#C4D6CA] dark:hover:text-white"
+              }`}
+            >
+              Admin Register
+            </button>
+          </div>
+
+          {error && (
+            <div className="rounded-sm border border-rose-400 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:border-rose-500/50 dark:bg-rose-950/40 dark:text-rose-200">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleAdminAuth} className="space-y-3.5">
+            {authTab === "register" && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
+                  Admin Full Name
+                </label>
+                <input
+                  required
+                  value={regName}
+                  onChange={(e) => setRegName(e.target.value)}
+                  placeholder="e.g. Pratik Kanap"
+                  className="input"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
+                Admin ID (<code className="text-[#19C765]">name@shetisutra.com</code>)
+              </label>
+              <input
+                type="email"
+                required
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="pratik@shetisutra.com"
+                className="input"
+              />
+            </div>
+
+            {authTab === "register" && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
+                  Admin Personal Inbox (For User Deletion Audit Emails)
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={notifEmailInput}
+                  onChange={(e) => setNotifEmailInput(e.target.value)}
+                  placeholder="kanappratik@gmail.com"
+                  className="input"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#36503e] dark:text-[#C4D6CA]">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                placeholder="Enter admin password"
+                className="input"
+              />
+            </div>
+
+            <button type="submit" disabled={authBusy} className="btn-lime w-full">
+              <Lock className="h-4 w-4" />
+              {authBusy
+                ? "Authenticating..."
+                : authTab === "register"
+                  ? "Register Admin & Open Console"
+                  : "Login to Admin Console"}
+            </button>
+          </form>
+
+          <div className="border-t border-[#c8ded0] pt-3 text-center text-xs dark:border-[#164028]">
+            <Link href="/login" className="font-semibold text-[#15803d] hover:underline dark:text-[#19C765]">
+              ← Back to Farmer Login / Register
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
@@ -228,26 +437,36 @@ export default function AdminUsersPage() {
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#19C765]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Admin Console • User Data Verification &amp; Removal
+            Admin: {adminUser.name} ({adminUser.email})
           </span>
           <h1 className="text-2xl font-extrabold text-[#0D2414] dark:text-white">
             Registered Users Management
           </h1>
           <p className="text-xs text-[#4F6B57] dark:text-[#98B4A0]">
-            Verify user profile/document data or remove accounts. Every removal automatically emails an audit summary to Admin&apos;s inbox:{" "}
-            <strong className="text-[#15803d] dark:text-[#A5F02F]">{statusInfo?.adminEmail || "Not configured"}</strong>
+            Verify user profile/document data or remove accounts. Every removal automatically emails an audit report to Admin&apos;s inbox:{" "}
+            <strong className="text-[#15803d] dark:text-[#A5F02F]">{auditEmail || "Configured SMTP"}</strong>
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={loadAdminData}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-sm border border-[#19C765]/40 bg-[#f0f7f2] px-3 py-2 text-xs font-bold text-[#0D2414] hover:border-[#19C765] dark:bg-[#07180d] dark:text-[#A5F02F]"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh Users
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => loadAdminUsers(adminToken)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#19C765]/40 bg-[#f0f7f2] px-3 py-2 text-xs font-bold text-[#0D2414] hover:border-[#19C765] dark:bg-[#07180d] dark:text-[#A5F02F]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh Users
+          </button>
+          <button
+            type="button"
+            onClick={signOutAdmin}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-500 hover:bg-rose-500/20"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Admin Logout
+          </button>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -373,7 +592,7 @@ export default function AdminUsersPage() {
               );
             })}
             {!loading && filteredUsers.length === 0 && (
-              <p className="py-6 text-center text-xs text-[#789582]">No matching users found.</p>
+              <p className="py-6 text-center text-xs text-[#789582]">No registered users found.</p>
             )}
           </div>
         </div>
@@ -388,16 +607,9 @@ export default function AdminUsersPage() {
             <>
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#c8ded0] pb-3 dark:border-[#163621]">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-extrabold text-[#0D2414] dark:text-white">
-                      {selectedUser.name} (#{selectedUser.id})
-                    </h2>
-                    {selectedUser.isAdmin && (
-                      <span className="rounded-sm bg-[#A5F02F] px-2 py-0.5 text-[10px] font-black text-black">
-                        ADMIN
-                      </span>
-                    )}
-                  </div>
+                  <h2 className="text-lg font-extrabold text-[#0D2414] dark:text-white">
+                    {selectedUser.name} (#{selectedUser.id})
+                  </h2>
                   <div className="mt-1 flex flex-wrap gap-3 text-xs text-[#4F6B57] dark:text-[#98B4A0]">
                     <span className="inline-flex items-center gap-1">
                       <Phone className="h-3.5 w-3.5" /> {selectedUser.phone}
@@ -529,38 +741,36 @@ export default function AdminUsersPage() {
               </div>
 
               {/* Remove User + Send Audit Email to Admin Own Email */}
-              {selectedUser.id !== farmer?.id && (
-                <div className="space-y-2 rounded-md border border-red-500/35 bg-red-500/5 p-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-red-600 dark:text-red-400">
-                    <AlertTriangle className="h-4 w-4" />
-                    Remove User &amp; Send Audit Email to Admin ({statusInfo?.adminEmail || "Admin Inbox"})
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      type="text"
-                      value={removeReason}
-                      onChange={(e) => setRemoveReason(e.target.value)}
-                      placeholder="Removal reason (e.g. Duplicate account / invalid documents)"
-                      className="input h-9 min-h-0 flex-1 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={removeSelectedUser}
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-sm px-4 text-xs font-extrabold text-white transition ${
-                        confirmDeleteId === selectedUser.id
-                          ? "bg-red-700 hover:bg-red-800"
-                          : "bg-red-600 hover:bg-red-700"
-                      }`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {confirmDeleteId === selectedUser.id
-                        ? "Confirm Permanent Removal"
-                        : "Remove User & Email Admin"}
-                    </button>
-                  </div>
+              <div className="space-y-2 rounded-md border border-red-500/35 bg-red-500/5 p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-red-600 dark:text-red-400">
+                  <AlertTriangle className="h-4 w-4" />
+                  Remove User &amp; Send Audit Email to Admin ({auditEmail || "Admin Inbox"})
                 </div>
-              )}
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={removeReason}
+                    onChange={(e) => setRemoveReason(e.target.value)}
+                    placeholder="Removal reason (e.g. Duplicate account / invalid documents)"
+                    className="input h-9 min-h-0 flex-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={removeSelectedUser}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-sm px-4 text-xs font-extrabold text-white transition ${
+                      confirmDeleteId === selectedUser.id
+                        ? "bg-red-700 hover:bg-red-800"
+                        : "bg-red-600 hover:bg-red-700"
+                    }`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {confirmDeleteId === selectedUser.id
+                      ? "Confirm Permanent Removal"
+                      : "Remove User & Email Admin"}
+                  </button>
+                </div>
+              </div>
             </>
           )}
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   KeyRound,
@@ -283,6 +284,14 @@ export default function LoginPage() {
             {pickL10n({ en: "Register", hi: "रजिस्टर", mr: "नोंदणी" }, lang)}
           </button>
         </div>
+
+        <Link
+          href="/admin"
+          className="flex items-center justify-between rounded-sm border border-[#19C765]/40 bg-[#f4f9f5] px-3.5 py-2 text-xs font-bold text-[#0D2414] transition hover:border-[#A5F02F] dark:border-[#164028] dark:bg-[#050805] dark:text-[#A5F02F]"
+        >
+          <span>Admin Login / Register (name@shetisutra.com)</span>
+          <span className="font-extrabold">Admin Portal →</span>
+        </Link>
 
         {error && (
           <div className="rounded-sm border border-rose-400 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:border-rose-500/50 dark:bg-rose-950/40 dark:text-rose-200">
