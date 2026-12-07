@@ -27,7 +27,7 @@ import { apiRequest, mutateWithOfflineQueue } from "@/lib/api";
 import { CROPS, L10n, pickL10n, UI_TEXT } from "@/lib/i18n";
 import { openPrintableFarmReport } from "@/lib/report";
 import { saveSnapshot } from "@/lib/offline";
-import { GrowthStage, PlantGrowthWidget } from "@/components/PlantGrowthWidget";
+import { FarmSpotlightCard } from "@/components/FarmSpotlightCard";
 import { FarmCharts } from "@/components/FarmCharts";
 import { SeedToHarvestHero } from "@/components/SeedToHarvestHero";
 
@@ -67,8 +67,8 @@ interface FarmTask {
 
 interface AutomationResult {
   crop: string;
-  autoStage: GrowthStage;
-  nextStage?: GrowthStage;
+  autoStage: string;
+  nextStage?: string;
   progressPct: number;
   daysRemaining: number;
   expectedHarvestDate: string;
@@ -291,50 +291,6 @@ export default function DashboardPage() {
     refreshPending();
   };
 
-  const handleWaterNow = async () => {
-    const plan = await apiRequest<{ litersPerIrrigation: number; litersSavedVsFlood: number }>(
-      `/api/irrigation/plan?crop=${quickCrop}&soil=${quickSoil}&acres=${quickAcres}&method=${quickMethod}&stage=${auto?.autoStage || "vegetative"}`
-    );
-    await mutateWithOfflineQueue(
-      "/api/irrigation/logs",
-      "POST",
-      {
-        crop: quickCrop,
-        method: quickMethod,
-        litersApplied: plan.litersPerIrrigation,
-        litersSaved: plan.litersSavedVsFlood,
-        skippedDueToRain: false,
-        note: "Watered from Dashboard",
-        irrigatedOn: new Date().toISOString().slice(0, 10),
-      },
-      `Watered ${quickCrop}`
-    );
-    const waterTask = tasks.find((t) => t.category === "irrigation" && t.status !== "completed");
-    if (waterTask) await toggleTask(waterTask);
-    refreshPending();
-  };
-
-  const handleFertilizeNow = async () => {
-    const fertTask = tasks.find((t) => t.category === "nutrition" && t.status !== "completed");
-    if (fertTask) {
-      await toggleTask(fertTask);
-    } else {
-      await mutateWithOfflineQueue(
-        "/api/advisory/tasks",
-        "POST",
-        {
-          crop: quickCrop,
-          category: "nutrition",
-          title: "Applied fertilizer dose",
-          detail: "Logged from Dashboard",
-          dueDate: new Date().toISOString().slice(0, 10),
-        },
-        "Fertilizer logged"
-      );
-      refreshPending();
-    }
-  };
-
   const todayStr = new Date().toISOString().slice(0, 10);
   const todaysTasks = tasks.filter((t) => t.dueDate <= todayStr);
 
@@ -418,14 +374,6 @@ export default function DashboardPage() {
                   </span>
                 </button>
               )}
-
-              <Link
-                href="/ai"
-                className="inline-flex h-10 items-center gap-1.5 rounded-sm border border-[#19C765]/50 bg-[#050805] px-4 text-xs font-bold text-[#A5F02F] hover:bg-[#0D1A10]"
-              >
-                <Cpu className="h-3.5 w-3.5" />
-                {pickL10n({ en: "AI Tools", hi: "AI टूल्स", mr: "AI साधने" }, lang)}
-              </Link>
 
               {token && (
                 <button
@@ -550,24 +498,13 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* 2. Live Plant Care + Simple Key Status + AI Farm Intelligence (matched column heights, zero gap) */}
+      {/* 2. Seasonal Field Command + Live Farm Telemetry & AI Summary */}
       <section className="grid gap-4 lg:grid-cols-12 lg:items-stretch">
         <div className="lg:col-span-6">
-          <PlantGrowthWidget
-            crop={quickCrop}
-            stage={auto?.autoStage || "vegetative"}
-            nextStage={auto?.nextStage || "flowering"}
-            progressPct={auto?.progressPct ?? 35}
-            daysRemaining={auto?.daysRemaining ?? null}
-            expectedHarvestDate={auto?.expectedHarvestDate ?? null}
-            wateringRec={auto?.wateringRecommendation}
-            fertilizerRec={auto?.fertilizerRecommendation}
-            needsWater={auto?.needsWaterToday ?? false}
-            needsFertilizer={auto?.needsFertilizerSoon ?? false}
-            rainSkip={auto?.rainSkippedIrrigation ?? false}
+          <FarmSpotlightCard
             lang={lang}
-            onWaterNow={handleWaterNow}
-            onFertilizeNow={handleFertilizeNow}
+            weatherSuitable={weather?.sprayWindow?.suitable}
+            hasDocs={Boolean(farmer?.surveyOrGatNumber || farmer?.aadhaarMasked)}
           />
         </div>
 
@@ -617,7 +554,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* ShetiSutra Central AI Intelligence Card (stretches cleanly to align bottom with PlantGrowthWidget) */}
+          {/* ShetiSutra Central AI Intelligence Card */}
           <div className="card flex flex-1 flex-col justify-between gap-3 p-5">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -629,12 +566,9 @@ export default function DashboardPage() {
                     {pickL10n({ en: "AI Farm Intelligence", hi: "AI खेत बुद्धिमत्ता", mr: "AI शेत बुद्धिमत्ता" }, lang)}
                   </h2>
                 </div>
-                <Link
-                  href="/ai"
-                  className="inline-flex items-center gap-1 rounded-sm bg-[#A5F02F] px-3.5 py-1.5 text-xs font-bold text-[#050805] hover:bg-[#b7f655]"
-                >
-                  {pickL10n({ en: "Open AI Tools →", hi: "AI टूल्स →", mr: "AI साधने →" }, lang)}
-                </Link>
+                <span className="rounded-sm bg-[#143B25] px-2.5 py-1 text-[10px] font-bold uppercase text-[#A5F02F]">
+                  {pickL10n({ en: "Live Telemetry", hi: "लाइव डेटा", mr: "थेट माहिती" }, lang)}
+                </span>
               </div>
 
               {!token ? (
