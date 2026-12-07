@@ -4,7 +4,7 @@ spring:
   application:
     name: irrigation-service
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${DB_NAME:shetisutra_irrigation}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:shetisutra_irrigation}${DB_PARAMS:}
     username: ${DB_USER:shetisutra}
     password: ${DB_PASSWORD:shetisutra}
   jpa:

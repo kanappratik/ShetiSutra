@@ -1,47 +1,43 @@
-# ShetiSutra Deployment Guide (Free Platforms Only — Zero AWS / Zero Azure)
+# ShetiSutra Deployment Guide — Local Docker + Vercel (Frontend) + Render (Backend)
 
-## 1. Architecture Overview (Production Topology)
-- **Single Public Ingress (`nginx`)**: Ports `80` / `443` serve Next.js SSR (`/`) and load-balanced API traffic (`/api/*` -> `gateway` x2 -> horizontally scaled microservices + `auth-service` x2 + `ai-service`).
-- **Private Data Plane**: PostgreSQL (`max_connections=300`), Redis (`appendonly yes`), and Kafka run inside the Docker network with persistent volumes (`postgres_data`, `redis_data`, `ai_scans`).
-- **Rate Limiting & Security Headers**: Nginx enforces `server_tokens off`, `X-Frame-Options`, `X-Content-Type-Options`, OTP rate limiting, and `25MB` upload limit for leaf scans and document OCR.
+ShetiSutra runs identically in **Local Docker** and in **Free Managed Cloud (Vercel + Render + Neon + Upstash)** with zero AWS or Azure dependencies.
 
 ---
 
-## 2. Option A — 100% Free Full-Stack Deployment via Oracle Cloud Free Tier (No AWS / No Azure)
-Oracle Cloud Infrastructure (OCI) provides an **Always-Free Ampere A1 VM** (up to **4 ARM vCPU, 24 GB RAM, 200 GB SSD**, $0/month):
-1. Create an **Always-Free Ubuntu 24.04 VM** and open TCP ports `80` and `443` in your VCN Security List.
-2. Install Docker + Compose plugin and deploy all containers directly:
-   ```bash
-   git clone <your-github-repo-url> shetisutra && cd shetisutra
-   cp .env.example .env
-   # Edit .env with strong DB_PASSWORD, JWT_SECRET, SMTP credentials, and GEMINI_API_KEY
-   docker compose -f docker-compose.prod.yml up -d --build
-   ```
-
----
-
-## 3. Option B — Free Managed Hosting Split (Vercel + Render + Neon + Upstash — No AWS / No Azure)
-This repository includes ready-to-deploy configs (`frontend/vercel.json`, `firebase.json`, `.firebaserc` for `shetisutra-8e901`, and `render.yaml`):
-1. **PostgreSQL (Free)**: Create a free database on **Neon.tech** (`0.5 GB` free tier) or **Supabase**.
-2. **Redis (Free)**: Create a free serverless Redis instance on **Upstash.com**.
-3. **Backend Services on Render (Free)**: Import [render.yaml](render.yaml) on **Render.com** (`runtime: docker`, `plan: free`), adding `DB_*`, `REDIS_*`, `JWT_SECRET`, and `SMTP_*` env vars.
-4. **Frontend on Vercel (Free) or Firebase (`shetisutra-8e901`)**:
-   - **Vercel**: Import the repo with Root Directory set to `frontend/` (`frontend/vercel.json` automatically proxies `/api/:path*` to your Render Gateway URL).
-   - **Firebase App Hosting**: Use `.firebaserc` (`shetisutra-8e901`) + `firebase.json` and run `firebase deploy` after signing in (`firebase login`).
-
----
-
-## 4. Option C — Instant Free Public HTTPS URL from Your Running Local Docker Stack (Zero Credit Card)
-If your production stack is already running locally via `docker compose up -d`, expose it over free TLS using **Cloudflare Tunnel**:
+## 1. Local Docker Deployment (Already Working Out-of-the-Box)
 ```powershell
-winget install Cloudflare.cloudflared
-cloudflared tunnel --url http://localhost:80
+cd d:\ShetiSutra
+cp .env.example .env
+# Set ADMIN_EMAIL, SMTP_USERNAME, SMTP_PASSWORD (Gmail 16-char App Password), and JWT_SECRET in .env
+docker compose up -d --build
 ```
-Cloudflare outputs an instant public `https://*.trycloudflare.com` URL directly routed through `nginx` with zero AWS or Azure setup.
+- **App URL**: `http://localhost:80` (same-origin Next.js SSR + `/api/*` via Nginx -> Gateway x2 -> Services)
+- **Admin Console (`/admin`)**: Sign in with the registered account whose email matches `ADMIN_EMAIL` (defaults to `SMTP_USERNAME`). Admins can inspect uploaded docs/data, mark users verified, or remove users with an automatic audit email sent directly to the Admin's own inbox.
 
 ---
 
-## 5. Automated PostgreSQL Backups
-```bash
-docker compose -f docker-compose.prod.yml exec -T postgres pg_dumpall -U "$DB_USER" | gzip > "backup-$(date +%F).sql.gz"
-```
+## 2. Deploy Backend + Databases on Render (Free Tier)
+1. **Free PostgreSQL (Neon.tech or Supabase)**:
+   - Create databases `shetisutra_auth` (and `shetisutra_advisory`, `shetisutra_weather`, `shetisutra_irrigation`, `shetisutra_market`, `shetisutra_finance`, `shetisutra_schemes`, `shetisutra_analytics`, `shetisutra_ai` on your Postgres host).
+2. **Free Redis (Upstash.com)**:
+   - Copy `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` (`REDIS_SSL=true`).
+3. **Push to GitHub & Import Blueprint (`render.yaml`) on Render**:
+   - Connect your GitHub repository in **Render Dashboard -> Blueprints -> New Blueprint Instance** (`render.yaml`).
+   - Fill the prompted secret environment variables:
+     - `JWT_SECRET` (same 32+ char key across all services)
+     - `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_PARAMS=?sslmode=require`
+     - `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_SSL=true`
+     - `ADMIN_EMAIL`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`
+     - Service URLs in `shetisutra-gateway` (`AUTH_SERVICE_URL=https://shetisutra-auth-service.onrender.com`, `AI_SERVICE_URL=https://shetisutra-ai-service.onrender.com`, plus any additional microservices deployed with `--build-arg MODULE=<service>`).
+   - For domain services that include Kafka (`advisory`, `analytics`, `finance`), set `KAFKA_ENABLED=false` on Render Free Tier so they boot cleanly without a Kafka broker.
+
+---
+
+## 3. Deploy Frontend on Vercel (Hobby Free Tier)
+1. Import the same GitHub repository in **Vercel -> Add New Project**.
+2. Set **Root Directory** to `frontend` (uses [frontend/vercel.json](frontend/vercel.json) + [frontend/next.config.mjs](frontend/next.config.mjs)).
+3. Add **one** Environment Variable in Vercel Project Settings -> Environment Variables:
+   - `INTERNAL_GATEWAY_URL` = `https://<your-render-gateway-service>.onrender.com`
+   *(Next.js server rewrites automatically proxy `/api/:path*` to your Render Gateway with zero CORS issues — or set `NEXT_PUBLIC_API_URL` if calling Gateway directly.)*
+4. Click **Deploy**.
+   Every request works cleanly across both `http://localhost:80` (local) and `https://<your-app>.vercel.app` (deployed)!

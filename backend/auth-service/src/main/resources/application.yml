@@ -9,7 +9,7 @@ spring:
   application:
     name: auth-service
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${DB_NAME:shetisutra_auth}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:shetisutra_auth}${DB_PARAMS:}
     username: ${DB_USER:shetisutra}
     password: ${DB_PASSWORD:shetisutra}
     hikari:
@@ -19,7 +19,10 @@ spring:
   data:
     redis:
       host: ${REDIS_HOST:localhost}
-      port: 6379
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
       timeout: 3000ms
   jpa:
     hibernate:
@@ -42,15 +45,12 @@ shetisutra:
   jwt:
     secret: ${JWT_SECRET:shetisutra-dev-secret-key-32bytes!}
     expiration-ms: 86400000
+  admin:
+    email: ${ADMIN_EMAIL:kanappratik@gmail.com}
+    phone: ${ADMIN_PHONE:9359801972}
   notifications:
     smtp-host: ${SMTP_HOST:}
     smtp-port: ${SMTP_PORT:587}
     smtp-username: ${SMTP_USERNAME:}
     smtp-password: ${SMTP_PASSWORD:}
     smtp-from: ${SMTP_FROM:alerts@shetisutra.in}
-    sms-webhook-url: ${SMS_WEBHOOK_URL:}
-    sms-api-key: ${SMS_API_KEY:}
-    twilio-sid: ${TWILIO_ACCOUNT_SID:}
-    twilio-token: ${TWILIO_AUTH_TOKEN:}
-    twilio-from: ${TWILIO_FROM_NUMBER:}
-    twilio-whatsapp-from: ${TWILIO_WHATSAPP_FROM:}

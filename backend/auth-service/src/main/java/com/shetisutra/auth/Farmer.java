@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import java.time.LocalDate;
 
 @Entity
@@ -66,6 +67,15 @@ public class Farmer {
   @Column(length = 40)
   private String bankAccountMasked;
 
+  private Boolean dataVerified = false;
+  private Instant verifiedAt;
+
+  @Column(length = 120)
+  private String verifiedBy;
+
+  @Column(length = 240)
+  private String verificationNote;
+
   public Long getId() { return id; }
   public String getName() { return name; }
   public void setName(String name) { this.name = name; }
@@ -121,4 +131,12 @@ public class Farmer {
   public void setBankIfsc(String bankIfsc) { this.bankIfsc = bankIfsc; }
   public String getBankAccountMasked() { return bankAccountMasked; }
   public void setBankAccountMasked(String bankAccountMasked) { this.bankAccountMasked = bankAccountMasked; }
+  public Boolean getDataVerified() { return Boolean.TRUE.equals(dataVerified); }
+  public void setDataVerified(Boolean dataVerified) { this.dataVerified = Boolean.TRUE.equals(dataVerified); }
+  public Instant getVerifiedAt() { return verifiedAt; }
+  public void setVerifiedAt(Instant verifiedAt) { this.verifiedAt = verifiedAt; }
+  public String getVerifiedBy() { return verifiedBy; }
+  public void setVerifiedBy(String verifiedBy) { this.verifiedBy = verifiedBy; }
+  public String getVerificationNote() { return verificationNote; }
+  public void setVerificationNote(String verificationNote) { this.verificationNote = verificationNote; }
 }

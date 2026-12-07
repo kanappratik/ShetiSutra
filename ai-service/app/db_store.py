@@ -23,6 +23,7 @@ def _pg_conn():
         dbname=os.getenv("DB_NAME", "shetisutra_ai"),
         user=os.getenv("DB_USER", "shetisutra"),
         password=os.getenv("DB_PASSWORD", "shetisutra"),
+        sslmode=os.getenv("DB_SSLMODE", "prefer"),
         connect_timeout=5,
     )
 

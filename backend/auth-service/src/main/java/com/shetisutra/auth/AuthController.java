@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -90,6 +91,33 @@ public class AuthController {
     return auth.deleteDocument(id);
   }
 
+  @GetMapping("/admin/status")
+  public Map<String, Object> adminStatus() {
+    return auth.adminStatus();
+  }
+
+  @GetMapping("/admin/farmers")
+  public List<Map<String, Object>> adminListFarmers() {
+    return auth.listFarmersForAdmin();
+  }
+
+  @GetMapping("/admin/farmers/{id}/documents")
+  public List<Map<String, Object>> adminFarmerDocuments(@PathVariable Long id) {
+    return auth.listFarmerDocumentsForAdmin(id);
+  }
+
+  @PostMapping("/admin/farmers/{id}/verify")
+  public Map<String, Object> adminVerifyFarmer(
+      @PathVariable Long id, @RequestBody(required = false) AdminVerifyRequest request) {
+    return auth.verifyFarmerByAdmin(id, request);
+  }
+
+  @DeleteMapping("/admin/farmers/{id}")
+  public Map<String, Object> adminDeleteFarmer(
+      @PathVariable Long id, @RequestParam(required = false) String reason) {
+    return auth.deleteFarmerByAdmin(id, reason);
+  }
+
   @GetMapping("/me")
   public Map<String, Object> me() {
     return auth.me();
@@ -157,6 +185,10 @@ public class AuthController {
       String message,
       List<String> channels,
       String lang) {}
+
+  public record AdminVerifyRequest(
+      Boolean verified,
+      String note) {}
 
   public record DocumentSaveRequest(
       String docType,

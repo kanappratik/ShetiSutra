@@ -10,7 +10,74 @@ services:
       - key: SERVER_PORT
         value: "10000"
       - key: JWT_SECRET
-        generateValue: true
+        sync: false
+      - key: CORS_ORIGIN_PATTERN
+        value: "https://*.vercel.app,http://localhost:3000"
+      - key: AUTH_SERVICE_URL
+        sync: false
+      - key: AI_SERVICE_URL
+        sync: false
+      - key: ADVISORY_SERVICE_URL
+        sync: false
+      - key: WEATHER_SERVICE_URL
+        sync: false
+      - key: IRRIGATION_SERVICE_URL
+        sync: false
+      - key: MARKETPLACE_SERVICE_URL
+        sync: false
+      - key: FINANCE_SERVICE_URL
+        sync: false
+      - key: SCHEMES_SERVICE_URL
+        sync: false
+      - key: ANALYTICS_SERVICE_URL
+        sync: false
+
+  - type: web
+    name: shetisutra-auth-service
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile.auth
+    dockerContext: ./backend
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "10000"
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_NAME
+        value: "shetisutra_auth"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_PARAMS
+        value: "?sslmode=require"
+      - key: REDIS_HOST
+        sync: false
+      - key: REDIS_PORT
+        value: "6379"
+      - key: REDIS_PASSWORD
+        sync: false
+      - key: REDIS_SSL
+        value: "true"
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_EMAIL
+        value: "kanappratik@gmail.com"
+      - key: ADMIN_PHONE
+        value: "9359801972"
+      - key: SMTP_HOST
+        value: "smtp.gmail.com"
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
 
   - type: web
     name: shetisutra-ai-service
@@ -23,8 +90,12 @@ services:
     envVars:
       - key: PORT
         value: "10000"
+      - key: JWT_SECRET
+        sync: false
       - key: DB_HOST
         sync: false
+      - key: DB_PORT
+        value: "5432"
       - key: DB_USER
         sync: false
       - key: DB_PASSWORD

@@ -4,7 +4,7 @@ spring:
   application:
     name: finance-service
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${DB_NAME:shetisutra_finance}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:shetisutra_finance}${DB_PARAMS:}
     username: ${DB_USER:shetisutra}
     password: ${DB_PASSWORD:shetisutra}
   jpa:
@@ -22,6 +22,7 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
     listener:
+      auto-startup: ${KAFKA_ENABLED:true}
       missing-topics-fatal: false
 management.endpoints.web.exposure.include: health
 shetisutra.jwt.secret: ${JWT_SECRET:shetisutra-dev-secret-key-32bytes!}

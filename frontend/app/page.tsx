@@ -27,7 +27,6 @@ import { apiRequest, mutateWithOfflineQueue } from "@/lib/api";
 import { CROPS, L10n, pickL10n, UI_TEXT } from "@/lib/i18n";
 import { openPrintableFarmReport } from "@/lib/report";
 import { saveSnapshot } from "@/lib/offline";
-import { FarmSpotlightCard } from "@/components/FarmSpotlightCard";
 import { FarmCharts } from "@/components/FarmCharts";
 import { SeedToHarvestHero } from "@/components/SeedToHarvestHero";
 
@@ -498,17 +497,9 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* 2. Seasonal Field Command + Live Farm Telemetry & AI Summary */}
-      <section className="grid gap-4 lg:grid-cols-12 lg:items-stretch">
-        <div className="lg:col-span-6">
-          <FarmSpotlightCard
-            lang={lang}
-            weatherSuitable={weather?.sprayWindow?.suitable}
-            hasDocs={Boolean(farmer?.surveyOrGatNumber || farmer?.aadhaarMasked)}
-          />
-        </div>
-
-        <div className="flex flex-col gap-4 lg:col-span-6">
+      {/* 2. Live Farm Telemetry & AI Summary */}
+      <section className="space-y-4">
+        <div className="flex flex-col gap-4">
           {/* Clean Live Farm Readouts */}
           <div className="grid grid-cols-3 gap-3">
             <div className="card flex items-center gap-2.5 p-3.5">

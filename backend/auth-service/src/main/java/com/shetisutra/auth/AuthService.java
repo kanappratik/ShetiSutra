@@ -13,11 +13,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
@@ -35,6 +37,8 @@ public class AuthService {
   private final PasswordEncoder encoder;
   private final JwtService jwt;
   private final SecureRandom random = new SecureRandom();
+  private final String configuredAdminEmail;
+  private final String configuredAdminPhone;
 
   public AuthService(
       FarmerRepository farmers,
@@ -44,7 +48,9 @@ public class AuthService {
       NotificationDispatcher dispatcher,
       StringRedisTemplate redis,
       PasswordEncoder encoder,
-      JwtService jwt) {
+      JwtService jwt,
+      @Value("${shetisutra.admin.email:kanappratik@gmail.com}") String configuredAdminEmail,
+      @Value("${shetisutra.admin.phone:9359801972}") String configuredAdminPhone) {
     this.farmers = farmers;
     this.farmerDocs = farmerDocs;
     this.otpCodes = otpCodes;
@@ -53,6 +59,8 @@ public class AuthService {
     this.redis = redis;
     this.encoder = encoder;
     this.jwt = jwt;
+    this.configuredAdminEmail = configuredAdminEmail == null ? "" : configuredAdminEmail.trim();
+    this.configuredAdminPhone = configuredAdminPhone == null ? "" : configuredAdminPhone.replaceAll("\\D", "");
   }
 
   public Map<String, Object> register(AuthController.RegisterRequest req) {
@@ -564,6 +572,157 @@ public class AuthService {
     return Map.of("deleted", true, "id", id);
   }
 
+  private boolean isAdminOperator(Farmer farmer) {
+    if (farmer == null) return false;
+    if (!configuredAdminEmail.isBlank()
+        && farmer.getEmail() != null
+        && farmer.getEmail().trim().equalsIgnoreCase(configuredAdminEmail)) {
+      return true;
+    }
+    if (!configuredAdminPhone.isBlank()
+        && farmer.getPhone() != null
+        && farmer.getPhone().replaceAll("\\D", "").endsWith(configuredAdminPhone)) {
+      return true;
+    }
+    return false;
+  }
+
+  private Farmer requireAdmin() {
+    Farmer operator = required();
+    if (!isAdminOperator(operator)) {
+      throw new ApiException(
+          HttpStatus.FORBIDDEN,
+          "Admin access is restricted to the configured admin email (" + maskEmail(configuredAdminEmail) + ").");
+    }
+    return operator;
+  }
+
+  private String resolveAdminInbox(Farmer admin) {
+    if (!configuredAdminEmail.isBlank()) return configuredAdminEmail;
+    return blankToNull(admin.getEmail());
+  }
+
+  public Map<String, Object> adminStatus() {
+    Farmer current = required();
+    boolean isAdmin = isAdminOperator(current);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("isAdmin", isAdmin);
+    out.put("adminEmail", isAdmin ? resolveAdminInbox(current) : maskEmail(configuredAdminEmail));
+    out.put("currentEmail", current.getEmail());
+    return out;
+  }
+
+  public List<Map<String, Object>> listFarmersForAdmin() {
+    requireAdmin();
+    return farmers.findAll().stream()
+        .sorted((a, b) -> Long.compare(b.getId(), a.getId()))
+        .map(f -> {
+          Map<String, Object> m = view(f);
+          m.put("docCount", farmerDocs.countByFarmerId(f.getId()));
+          return m;
+        })
+        .toList();
+  }
+
+  public List<Map<String, Object>> listFarmerDocumentsForAdmin(Long farmerId) {
+    requireAdmin();
+    if (!farmers.existsById(farmerId)) {
+      throw new ApiException(HttpStatus.NOT_FOUND, "User not found");
+    }
+    return farmerDocs.findTop25ByFarmerIdOrderByCreatedAtDesc(farmerId).stream()
+        .map(AuthService::docView)
+        .toList();
+  }
+
+  public Map<String, Object> verifyFarmerByAdmin(Long farmerId, AuthController.AdminVerifyRequest req) {
+    Farmer admin = requireAdmin();
+    Farmer target = farmers.findById(farmerId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+    boolean verified = req == null || req.verified() == null || Boolean.TRUE.equals(req.verified());
+    target.setDataVerified(verified);
+    target.setVerifiedAt(verified ? Instant.now() : null);
+    target.setVerifiedBy(verified ? (admin.getEmail() != null ? admin.getEmail() : admin.getName()) : null);
+    target.setVerificationNote(req != null ? blankToNull(req.note()) : null);
+    Farmer saved = farmers.save(target);
+    Map<String, Object> out = view(saved);
+    out.put("docCount", farmerDocs.countByFarmerId(saved.getId()));
+    return out;
+  }
+
+  @Transactional
+  public Map<String, Object> deleteFarmerByAdmin(Long farmerId, String reason) {
+    Farmer admin = requireAdmin();
+    if (admin.getId().equals(farmerId)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Admin cannot delete their own currently signed-in account.");
+    }
+    Farmer target = farmers.findById(farmerId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+
+    String cleanReason = blankToNull(reason) != null ? reason.trim() : "Removed after admin user data review";
+    String deletedAt = Instant.now().toString();
+    long docCount = farmerDocs.countByFarmerId(target.getId());
+
+    Map<String, String> removedFacts = new LinkedHashMap<>();
+    removedFacts.put("Removed User ID", "#" + target.getId());
+    removedFacts.put("Name", target.getName());
+    removedFacts.put("Phone", target.getPhone());
+    removedFacts.put("Email", target.getEmail() != null ? target.getEmail() : "Not provided");
+    removedFacts.put(
+        "Location",
+        ((target.getVillage() != null ? target.getVillage() + ", " : "")
+            + (target.getDistrict() != null ? target.getDistrict() + ", " : "")
+            + (target.getState() != null ? target.getState() : "")));
+    removedFacts.put("Crop & Area", (target.getPrimaryCrop() != null ? target.getPrimaryCrop() : "-") + " (" + target.getFarmAreaAcres() + " acres)");
+    removedFacts.put("Data Verified Before Removal", Boolean.TRUE.equals(target.getDataVerified()) ? "Yes" : "No");
+    removedFacts.put("Vault Docs Deleted", String.valueOf(docCount));
+    removedFacts.put("Removal Reason", cleanReason);
+    removedFacts.put("Removed By Admin", admin.getEmail() != null ? admin.getEmail() : admin.getName());
+    removedFacts.put("Removed At (UTC)", deletedAt);
+
+    Map<String, Object> deletedSnapshot = new LinkedHashMap<>();
+    deletedSnapshot.put("id", target.getId());
+    deletedSnapshot.put("name", target.getName());
+    deletedSnapshot.put("phone", target.getPhone());
+    deletedSnapshot.put("email", target.getEmail());
+
+    farmerDocs.deleteByFarmerId(target.getId());
+    logs.deleteByFarmerId(target.getId());
+    otpCodes.deleteByIdentifier(target.getPhone());
+    farmers.delete(target);
+
+    String adminInbox = resolveAdminInbox(admin);
+    String emailStatus = "SKIPPED_NO_ADMIN_EMAIL";
+    String providerInfo = "No admin email configured";
+    if (adminInbox != null) {
+      String subject = "ShetiSutra Admin Audit: User Removed — " + target.getName() + " (#" + target.getId() + ")";
+      String body = "A registered farmer account has been permanently removed by Admin from ShetiSutra.\n"
+          + "Removed user: " + target.getName() + " (Phone: " + target.getPhone()
+          + (target.getEmail() != null ? ", Email: " + target.getEmail() : "") + ").\n"
+          + "Reason: " + cleanReason;
+      NotificationLog auditLog = dispatcher.sendRichEmail(
+          admin.getId(),
+          adminInbox,
+          "USER_REMOVED",
+          subject,
+          body,
+          "en",
+          null,
+          removedFacts,
+          admin.getName());
+      emailStatus = auditLog.getStatus();
+      providerInfo = auditLog.getProviderInfo();
+    }
+
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("deleted", true);
+    out.put("deletedUser", deletedSnapshot);
+    out.put("adminEmailTarget", maskEmail(adminInbox));
+    out.put("adminEmailNotified", "SENT_LIVE".equals(emailStatus));
+    out.put("adminEmailStatus", emailStatus);
+    out.put("providerInfo", providerInfo);
+    return out;
+  }
+
   private String localizedDailyAdviceText(Farmer farmer, String lang) {
     String crop = farmer.getPrimaryCrop() == null ? "onion" : farmer.getPrimaryCrop();
     String place = farmer.getDistrict() != null ? farmer.getDistrict() : farmer.getState();
@@ -624,7 +783,7 @@ public class AuthService {
   }
 
   public Map<String, Object> me() {
-    return view(required());
+    return viewWithRole(required());
   }
 
   public Map<String, Object> update(AuthController.ProfileRequest req) {
@@ -651,7 +810,7 @@ public class AuthService {
         req.boundaryGeoJson(),
         req.notifySms(),
         req.notifyEmail());
-    return view(farmers.save(farmer));
+    return viewWithRole(farmers.save(farmer));
   }
 
   private Farmer required() {
@@ -723,7 +882,13 @@ public class AuthService {
   private Map<String, Object> token(Farmer farmer) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("token", jwt.generate(farmer.getId(), farmer.getPhone(), farmer.getName(), farmer.getLanguage()));
-    body.put("farmer", view(farmer));
+    body.put("farmer", viewWithRole(farmer));
+    return body;
+  }
+
+  public Map<String, Object> viewWithRole(Farmer farmer) {
+    Map<String, Object> body = view(farmer);
+    body.put("isAdmin", isAdminOperator(farmer));
     return body;
   }
 
@@ -756,6 +921,10 @@ public class AuthService {
     body.put("surveyOrGatNumber", farmer.getSurveyOrGatNumber());
     body.put("bankIfsc", farmer.getBankIfsc());
     body.put("bankAccountMasked", farmer.getBankAccountMasked());
+    body.put("dataVerified", farmer.getDataVerified());
+    body.put("verifiedAt", farmer.getVerifiedAt() == null ? null : farmer.getVerifiedAt().toString());
+    body.put("verifiedBy", farmer.getVerifiedBy());
+    body.put("verificationNote", farmer.getVerificationNote());
     return body;
   }
 

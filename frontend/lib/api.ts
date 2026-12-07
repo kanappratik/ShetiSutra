@@ -3,9 +3,14 @@ import { enqueueOutbox, loadSnapshot, saveSnapshot } from "./offline";
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "";
 
-/** Same-origin routing in the browser prevents cross-port CORS & Failed-to-fetch drops. */
+/** Same-origin routing in local Docker; uses NEXT_PUBLIC_API_URL when deployed if set. */
 export function getApiBase(): string {
-  if (typeof window === "undefined") return API_BASE || "http://gateway:8080";
+  if (typeof window === "undefined") {
+    return API_BASE || process.env.INTERNAL_GATEWAY_URL?.replace(/\/$/, "") || "http://gateway:8080";
+  }
+  if (API_BASE && !API_BASE.includes("localhost:8080") && !API_BASE.includes("127.0.0.1:8080")) {
+    return API_BASE;
+  }
   return "";
 }
 
@@ -39,6 +44,11 @@ export interface FarmerProfile {
   surveyOrGatNumber?: string | null;
   bankIfsc?: string | null;
   bankAccountMasked?: string | null;
+  dataVerified?: boolean;
+  verifiedAt?: string | null;
+  verifiedBy?: string | null;
+  verificationNote?: string | null;
+  isAdmin?: boolean;
 }
 
 export interface FarmerDoc {

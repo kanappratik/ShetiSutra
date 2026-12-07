@@ -11,10 +11,15 @@ const plusJakarta = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "ShetiSutra | Smart Farming Platform",
+  title: "ShetiSutra",
   description:
     "AI crop disease detection, smart advisory, weather alerts, smart irrigation, marketplace, finance, schemes, farm analytics, and offline support.",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/icon.svg",
+    shortcut: "/icon.svg",
+    apple: "/icon.svg",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
