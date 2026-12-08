@@ -420,16 +420,10 @@ export default function SchemesPage() {
                 Saved Only
               </button>
               {token && (
-                <>
-                  <Link href="/insurance" className="btn-lime min-h-0 px-3 py-1.5 text-xs">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Crop Insurance &amp; Claims
-                  </Link>
-                  <Link href="/profile#vault" className="btn-secondary min-h-0 px-3 py-1.5 text-xs">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#A5F02F]" />
-                    Profile Vault ({vaultDocs.length})
-                  </Link>
-                </>
+                <Link href="/profile#vault" className="btn-secondary min-h-0 px-3 py-1.5 text-xs">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#A5F02F]" />
+                  Profile Vault ({vaultDocs.length})
+                </Link>
               )}
             </div>
           </div>

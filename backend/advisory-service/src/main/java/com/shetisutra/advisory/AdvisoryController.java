@@ -155,6 +155,26 @@ public class AdvisoryController {
     return advisory.deleteCommunityPost(id);
   }
 
+  @GetMapping("/community/dm/conversations")
+  public List<Map<String, Object>> dmConversations() {
+    return advisory.listDmConversations();
+  }
+
+  @GetMapping("/community/dm/{peerId}")
+  public List<Map<String, Object>> dmThread(@PathVariable long peerId) {
+    return advisory.getDirectMessages(peerId);
+  }
+
+  @PostMapping("/community/dm/{peerId}")
+  public Map<String, Object> sendDm(@PathVariable long peerId, @RequestBody DmRequest req) {
+    return advisory.sendDirectMessage(peerId, req);
+  }
+
+  @DeleteMapping("/community/dm/message/{dmId}")
+  public Map<String, Object> deleteDm(@PathVariable long dmId) {
+    return advisory.deleteDirectMessage(dmId);
+  }
+
   @PostMapping("/assistant")
   public Map<String, Object> assistant(@RequestBody AssistantRequest req) {
     return advisory.askAssistant(
@@ -199,6 +219,7 @@ public class AdvisoryController {
   public record CommunityPostRequest(
       String channel, String authorName, String district, String crop, String title, String content, String imageDataUrl) {}
   public record CommunityReplyRequest(String authorName, String content, Boolean asExpert) {}
+  public record DmRequest(String senderName, String recipientName, String content, String imageDataUrl) {}
   public record AssistantRequest(
       String question, String crop, String soil, Double rainMm, Double tempMax,
       Double profit, String irrigationSummary, Double acres, String district, String stage) {}

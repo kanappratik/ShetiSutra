@@ -15,7 +15,6 @@ import {
   Camera,
   CloudSun,
   LayoutGrid,
-  IndianRupee,
   ArrowUpRight,
   Bell,
   UserCheck,
@@ -33,8 +32,7 @@ import "@/src/firebase/firebase";
 const PRIMARY_NAV = [
   { href: "/", key: "home" as const, icon: Home },
   { href: "/disease", key: "disease" as const, icon: Camera },
-  { href: "/weather", key: "weather" as const, icon: CloudSun },
-  { href: "/finance", key: "finance" as const, icon: IndianRupee },
+  { href: "/weather", key: "weatherFinance" as const, icon: CloudSun },
 ];
 
 interface HeaderNotif {
@@ -88,7 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setVoiceOpen(true);
   };
 
-  const isPrimary = PRIMARY_NAV.some((p) => p.href === pathname);
+  const isPrimary = PRIMARY_NAV.some((p) => p.href === pathname) || pathname === "/finance";
 
   return (
     <div className="min-h-screen flex flex-col pb-20 lg:pb-0">
@@ -113,7 +111,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <nav className="hidden items-center gap-1 rounded-md border border-[#c8ded0] bg-[#eef6f0] p-1 lg:flex dark:border-[#164028] dark:bg-[#070B08]">
             {PRIMARY_NAV.map((item) => {
               const Icon = item.icon;
-              const active = pathname === item.href;
+              const active = pathname === item.href || (item.href === "/weather" && pathname === "/finance");
               return (
                 <Link
                   key={item.href}
@@ -377,7 +375,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="grid grid-cols-5 px-1 py-1.5">
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href;
+            const active = pathname === item.href || (item.href === "/weather" && pathname === "/finance");
             return (
               <Link
                 key={item.href}
@@ -387,10 +385,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <Icon className="h-5 w-5" />
-                <span className="truncate max-w-[64px]">{pickL10n(UI_TEXT.nav[item.key], lang)}</span>
+                <span className="truncate max-w-[68px]">{pickL10n(UI_TEXT.nav[item.key], lang)}</span>
               </Link>
             );
           })}
+          <Link
+            href="/ai"
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-sm py-1.5 text-[11px] font-semibold transition ${
+              pathname === "/ai" ? "text-[#15803d] dark:text-[#A5F02F]" : "text-[#4b6352] dark:text-[#8aa393]"
+            }`}
+          >
+            <Cpu className="h-5 w-5" />
+            <span>{pickL10n({ en: "AI Tools", hi: "AI टूल्स", mr: "AI साधने" }, lang)}</span>
+          </Link>
           <button
             onClick={() => setMoreOpen(true)}
             className={`flex flex-col items-center justify-center gap-0.5 rounded-sm py-1.5 text-[11px] font-semibold transition ${

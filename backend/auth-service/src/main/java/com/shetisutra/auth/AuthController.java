@@ -83,6 +83,11 @@ public class AuthController {
     return auth.notificationHistory();
   }
 
+  @GetMapping("/users/directory")
+  public List<Map<String, Object>> usersDirectory() {
+    return auth.listUsersDirectory();
+  }
+
   @GetMapping("/documents")
   public List<Map<String, Object>> documents() {
     return auth.listDocuments();

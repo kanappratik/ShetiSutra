@@ -920,6 +920,21 @@ public class AuthService {
         .toList();
   }
 
+  /** Public member directory (non-sensitive profile names & districts) for Community DMs. */
+  public List<Map<String, Object>> listUsersDirectory() {
+    CurrentUser.id();
+    return farmers.findAll().stream()
+        .map(f -> {
+          Map<String, Object> m = new LinkedHashMap<>();
+          m.put("id", f.getId());
+          m.put("name", f.getName());
+          m.put("district", f.getDistrict() == null ? f.getState() : f.getDistrict());
+          m.put("primaryCrop", f.getPrimaryCrop());
+          return m;
+        })
+        .toList();
+  }
+
   public Map<String, Object> me() {
     return view(required());
   }

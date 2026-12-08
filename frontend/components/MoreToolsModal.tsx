@@ -9,12 +9,10 @@ import {
   Sprout,
   Cpu,
   Droplets,
-  Boxes,
   ShoppingBag,
   GraduationCap,
   Landmark,
   Users,
-  ShieldCheck,
 } from "lucide-react";
 import { Lang, L10n, pickL10n } from "@/lib/i18n";
 
@@ -36,7 +34,7 @@ interface ToolCategory {
 const TOOL_CATEGORIES: ToolCategory[] = [
   {
     id: "farm-auto",
-    heading: { en: "Automation, Soil & Stock", hi: "ऑटोमेशन, मिट्टी व स्टॉक", mr: "ऑटोमेशन, माती व साठा" },
+    heading: { en: "Automation, Soil & Irrigation", hi: "ऑटोमेशन, मिट्टी व सिंचाई", mr: "ऑटोमेशन, माती व सिंचन" },
     items: [
       {
         id: "smart-auto",
@@ -53,13 +51,6 @@ const TOOL_CATEGORIES: ToolCategory[] = [
         desc: { en: "Lab OCR soil records, comparison & verified NPK", hi: "OCR मिट्टी जाँच, तुलना व खाद सलाह", mr: "OCR माती तपासणी, तुलना व खत सल्ला" },
       },
       {
-        id: "smart-inventory",
-        href: "/inventory",
-        icon: Boxes,
-        title: { en: "Smart Inventory Management", hi: "स्मार्ट इन्वेंटरी प्रबंधन", mr: "स्मार्ट साठा व्यवस्थापन" },
-        desc: { en: "Seeds/fertilizer stock, expiry & crop deficit alerts", hi: "बीज/खाद स्टॉक, एक्सपायरी व कम स्टॉक अलर्ट", mr: "बियाणे/खत साठा, मुदत व कमतरता अलर्ट" },
-      },
-      {
         id: "irrigation-mgmt",
         href: "/irrigation",
         icon: Droplets,
@@ -69,22 +60,15 @@ const TOOL_CATEGORIES: ToolCategory[] = [
     ],
   },
   {
-    id: "community-insurance-learn",
-    heading: { en: "Community, Insurance, Market & Academy", hi: "समुदाय, बीमा, बाज़ार व शिक्षा", mr: "समुदाय, विमा, बाजार व शिक्षण" },
+    id: "community-market-learn",
+    heading: { en: "Community, Market & Academy", hi: "समुदाय, बाज़ार व शिक्षा", mr: "समुदाय, बाजार व शिक्षण" },
     items: [
       {
         id: "farmer-community",
         href: "/community",
         icon: Users,
-        title: { en: "Farmer Community & Experts", hi: "किसान समुदाय व विशेषज्ञ मंच", mr: "शेतकरी समुदाय व तज्ज्ञ सल्ला" },
-        desc: { en: "Channels to ask experts & discuss crop problems", hi: "कृषि विशेषज्ञों से सवाल, फोटो व स्थानीय चर्चा", mr: "कृषी तज्ज्ञांना प्रश्न व शेती चर्चा गट" },
-      },
-      {
-        id: "crop-insurance",
-        href: "/insurance",
-        icon: ShieldCheck,
-        title: { en: "Crop Insurance & Claims", hi: "फसल बीमा व क्लेम सहायक", mr: "पीक विमा व नुकसान भरपाई" },
-        desc: { en: "Store policies, loss calculator & damage photos", hi: "बीमा पॉलिसी, नुकसान गणना व क्लेम ट्रैकर", mr: "विमा पॉलिसी, नुकसान अंदाज व दावा ट्रॅकर" },
+        title: { en: "Community Channels & Direct Chat", hi: "किसान समुदाय व 1-on-1 चैट", mr: "शेतकरी समुदाय व थेट चॅट" },
+        desc: { en: "Discord-style channels, experts & private DMs", hi: "विशेषज्ञों व किसानों से सीधा 1-on-1 चैट", mr: "चॅनेल चर्चा व शेतकऱ्यांशी थेट 1-on-1 चॅट" },
       },
       {
         id: "learning-hub",

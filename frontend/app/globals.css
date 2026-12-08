@@ -102,7 +102,13 @@ html.dark body {
   }
 
   .input {
-    @apply min-h-[42px] w-full rounded-sm border border-[#c3d9c9] bg-white px-3.5 py-2.5 text-sm text-[#0d2414] placeholder-[#5e7866] outline-none transition focus:border-[#19c765] focus:ring-2 focus:ring-[#19c765]/20;
+    @apply min-h-[40px] w-full rounded-sm border border-[#c3d9c9] bg-white px-3.5 py-2 text-sm leading-snug text-[#0d2414] placeholder-[#5e7866] outline-none transition focus:border-[#19c765] focus:ring-2 focus:ring-[#19c765]/20;
+  }
+
+  select.input {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+    line-height: 1.45;
   }
 
   html.dark .input {

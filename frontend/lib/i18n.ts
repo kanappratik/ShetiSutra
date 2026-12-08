@@ -47,6 +47,7 @@ export const UI_TEXT = {
     disease: { en: "Disease AI", hi: "रोग पहचान", mr: "रोग तपासणी" },
     advisory: { en: "Advisory", hi: "सलाह", mr: "पीक सल्ला" },
     weather: { en: "Weather", hi: "मौसम", mr: "हवामान" },
+    weatherFinance: { en: "Weather & Finance", hi: "मौसम व वित्त", mr: "हवामान व हिशोब" },
     irrigation: { en: "Irrigation", hi: "सिंचाई", mr: "सिंचन" },
     automation: { en: "Automation", hi: "ऑटोमेशन", mr: "ऑटोमेशन" },
     planting: { en: "Planting", hi: "रोपण", mr: "लागवड" },

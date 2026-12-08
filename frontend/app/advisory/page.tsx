@@ -5,11 +5,9 @@ import Link from "next/link";
 import {
   ArrowLeftRight,
   BookmarkPlus,
-  Calendar,
   CheckCircle2,
   FlaskConical,
   ShieldCheck,
-  Sprout,
   Trash2,
   Upload,
   Volume2,
@@ -80,49 +78,9 @@ interface SoilCompareResult {
   insights: string[];
 }
 
-interface HarvestPred {
-  crop: string;
-  daysRemaining: number;
-  currentStage: string;
-  windowStart: string;
-  windowEnd: string;
-  expectedHarvestDate: string;
-  guidance: L10n;
-}
-
-async function compressLabReport(file: File): Promise<string | null> {
-  if (!file.type.startsWith("image/")) return null;
-  return new Promise((resolve) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      try {
-        const maxSide = 600;
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.72));
-      } catch {
-        resolve(null);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-    img.src = url;
-  });
-}
-
 export default function AdvisoryPage() {
   const { farmer, token, lang } = useAuth();
-  const [tab, setTab] = useState<"soil" | "advisory" | "crops" | "harvest">("soil");
+  const [tab, setTab] = useState<"soil" | "advisory" | "crops">("soil");
 
   const [crop, setCrop] = useState(farmer?.primaryCrop || "onion");
   const [issue, setIssue] = useState("general");
@@ -154,11 +112,38 @@ export default function AdvisoryPage() {
   const [compareLatestId, setCompareLatestId] = useState<string>("");
   const [comparison, setComparison] = useState<SoilCompareResult | null>(null);
   const [soilNotice, setSoilNotice] = useState("");
-
-  const [sowingDate, setSowingDate] = useState(farmer?.sowingDate || "2026-10-15");
-  const [variety, setVariety] = useState(farmer?.cropVariety || "");
-  const [harvestPred, setHarvestPred] = useState<HarvestPred | null>(null);
   const [advError, setAdvError] = useState("");
+
+  // Keep lab compression cleanly in component scope
+  const compressLab = async (file: File): Promise<string | null> => {
+    if (!file.type.startsWith("image/")) return null;
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        try {
+          const maxSide = 600;
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return resolve(null);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.72));
+        } catch {
+          resolve(null);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  };
 
   const loadSoilLocker = async () => {
     if (!token) return;
@@ -210,7 +195,7 @@ export default function AdvisoryPage() {
     setSoilNotice("Running Tesseract OCR on laboratory soil report...");
     setVerifiedTick(false);
     try {
-      const thumb = await compressLabReport(file);
+      const thumb = await compressLab(file);
       setPreviewDataUrl(thumb);
 
       const form = new FormData();
@@ -318,18 +303,6 @@ export default function AdvisoryPage() {
     }
   };
 
-  const loadHarvest = async () => {
-    setAdvError("");
-    try {
-      const res = await apiRequest<HarvestPred>(
-        `/api/advisory/harvest-prediction?crop=${crop}&variety=${encodeURIComponent(variety)}&sowingDate=${sowingDate}`
-      );
-      setHarvestPred(res);
-    } catch (err) {
-      setAdvError(err instanceof Error ? err.message : "Could not estimate harvest.");
-    }
-  };
-
   if (!token) {
     return (
       <div className="card mx-auto max-w-md text-center space-y-3">
@@ -369,7 +342,6 @@ export default function AdvisoryPage() {
           { id: "soil" as const, label: { en: "Soil Test Locker & Compare", hi: "मिट्टी रिपोर्ट लॉकर", mr: "माती अहवाल लॉकर व तुलना" } },
           { id: "advisory" as const, label: { en: "Crop & Fertilizer Care", hi: "फसल व खाद सलाह", mr: "पीक व खत सल्ला" } },
           { id: "crops" as const, label: { en: "Best Crop & Rotation", hi: "उचित फसल व चक्र", mr: "योग्य पीक फेरपालट" } },
-          { id: "harvest" as const, label: { en: "Harvest Date Check", hi: "कटाई अनुमान", mr: "काढणी अंदाज" } },
         ].map((t) => (
           <button
             key={t.id}
@@ -507,27 +479,27 @@ export default function AdvisoryPage() {
                     Compare Historical Soil Results
                   </h3>
                   {soilHistory.length >= 2 && (
-                    <div className="flex items-center gap-1.5 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <select
                         value={compareBaseId}
                         onChange={(e) => {
                           setCompareBaseId(e.target.value);
                           runComparison(e.target.value, compareLatestId);
                         }}
-                        className="input h-7 min-h-0 text-[11px]"
+                        className="rounded-sm border border-[#c3d9c9] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0d2414] outline-none focus:border-[#19c765] dark:border-[#1b4d30] dark:bg-black dark:text-white"
                       >
                         {soilHistory.map((r) => (
                           <option key={r.id} value={r.id}>Base #{r.id} ({r.testedAt.slice(0, 10)})</option>
                         ))}
                       </select>
-                      <span>vs</span>
+                      <span className="font-bold text-[#789582]">vs</span>
                       <select
                         value={compareLatestId}
                         onChange={(e) => {
                           setCompareLatestId(e.target.value);
                           runComparison(compareBaseId, e.target.value);
                         }}
-                        className="input h-7 min-h-0 text-[11px]"
+                        className="rounded-sm border border-[#c3d9c9] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0d2414] outline-none focus:border-[#19c765] dark:border-[#1b4d30] dark:bg-black dark:text-white"
                       >
                         {soilHistory.map((r) => (
                           <option key={r.id} value={r.id}>New #{r.id} ({r.testedAt.slice(0, 10)})</option>
@@ -762,32 +734,6 @@ export default function AdvisoryPage() {
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {/* TAB 4: HARVEST ESTIMATOR */}
-      {tab === "harvest" && (
-        <div className="card max-w-2xl space-y-3">
-          <div className="flex items-center gap-2 font-bold text-[#0D2414] dark:text-white">
-            <Calendar className="h-4 w-4 text-[#19C765]" />
-            Expected Harvest Window
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <select className="input" value={crop} onChange={(e) => setCrop(e.target.value)}>
-              {CROPS.map((c) => <option key={c.id} value={c.id}>{pickL10n(c.label, lang)}</option>)}
-            </select>
-            <input className="input" value={variety} onChange={(e) => setVariety(e.target.value)} placeholder="Variety" />
-            <input type="date" className="input" value={sowingDate} onChange={(e) => setSowingDate(e.target.value)} />
-          </div>
-          <button onClick={loadHarvest} className="btn-lime w-full text-xs">Check Harvest Date</button>
-          {harvestPred && (
-            <div className="rounded-md border border-[#19C765]/40 bg-[#eef6f0] p-3.5 text-xs space-y-1 dark:bg-[#07180d]">
-              <div className="text-sm font-black text-[#15803d] dark:text-[#A5F02F]">
-                {harvestPred.expectedHarvestDate} ({harvestPred.daysRemaining} days remaining)
-              </div>
-              <p className="text-[#0D2414] dark:text-[#DCE9E0]">{pickL10n(harvestPred.guidance, lang)}</p>
-            </div>
-          )}
         </div>
       )}
     </div>

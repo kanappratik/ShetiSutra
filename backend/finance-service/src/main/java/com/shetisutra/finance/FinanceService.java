@@ -4,11 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shetisutra.common.ApiException;
 import com.shetisutra.common.CurrentUser;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,17 +22,11 @@ import org.springframework.stereotype.Service;
 public class FinanceService {
   private static final Logger log = LoggerFactory.getLogger(FinanceService.class);
   private final LedgerRepository ledger;
-  private final InventoryRepository inventory;
   private final KafkaTemplate<String, String> kafka;
   private final ObjectMapper mapper;
 
-  public FinanceService(
-      LedgerRepository ledger,
-      InventoryRepository inventory,
-      KafkaTemplate<String, String> kafka,
-      ObjectMapper mapper) {
+  public FinanceService(LedgerRepository ledger, KafkaTemplate<String, String> kafka, ObjectMapper mapper) {
     this.ledger = ledger;
-    this.inventory = inventory;
     this.kafka = kafka;
     this.mapper = mapper;
   }
@@ -171,211 +162,5 @@ public class FinanceService {
 
   private double round(double value) {
     return Math.round(value * 100) / 100.0;
-  }
-
-  // ---- Smart Inventory Management ----
-
-  public Map<String, Object> listInventory() {
-    long uid = CurrentUser.id();
-    List<InventoryItem> rows = inventory.findByFarmerIdOrderByUpdatedAtDesc(uid);
-    LocalDate today = LocalDate.now();
-    int lowStockCount = 0;
-    int expiringSoonCount = 0;
-    int expiredCount = 0;
-    List<Map<String, Object>> views = new ArrayList<>();
-    List<Map<String, Object>> alertItems = new ArrayList<>();
-
-    for (InventoryItem item : rows) {
-      Map<String, Object> v = inventoryView(item, today);
-      views.add(v);
-      boolean low = "LOW_STOCK".equals(v.get("stockStatus"));
-      String expStatus = String.valueOf(v.get("expiryStatus"));
-      if (low) lowStockCount++;
-      if ("EXPIRED".equals(expStatus)) expiredCount++;
-      else if ("EXPIRING_SOON".equals(expStatus)) expiringSoonCount++;
-      if (low || "EXPIRED".equals(expStatus) || "EXPIRING_SOON".equals(expStatus)) {
-        alertItems.add(v);
-      }
-    }
-
-    Map<String, Object> out = new LinkedHashMap<>();
-    out.put("items", views);
-    out.put("alerts", Map.of(
-        "lowStockCount", lowStockCount,
-        "expiringSoonCount", expiringSoonCount,
-        "expiredCount", expiredCount,
-        "alertItems", alertItems));
-    return out;
-  }
-
-  public Map<String, Object> addInventoryItem(FinanceController.InventoryRequest req) {
-    if (req.itemName() == null || req.itemName().isBlank()) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Item name is required.");
-    }
-    if (req.quantityPurchased() == null || req.quantityPurchased() <= 0) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Purchased quantity must be greater than zero.");
-    }
-    InventoryItem item = new InventoryItem();
-    item.setFarmerId(CurrentUser.id());
-    item.setItemName(req.itemName().trim());
-    item.setCategory(normalizeInvCategory(req.category()));
-    item.setUnit(req.unit() == null || req.unit().isBlank() ? "kg" : req.unit().trim());
-    item.setQuantityPurchased(round(req.quantityPurchased()));
-    item.setQuantityUsed(round(req.quantityUsed() == null ? 0.0 : Math.max(0.0, req.quantityUsed())));
-    item.setLowStockThreshold(round(req.lowStockThreshold() == null ? 5.0 : Math.max(0.5, req.lowStockThreshold())));
-    item.setExpiryDate(req.expiryDate());
-    item.setVendor(req.vendor() == null || req.vendor().isBlank() ? null : req.vendor().trim());
-    item.setBatchNo(req.batchNo() == null || req.batchNo().isBlank() ? null : req.batchNo().trim());
-    item.setCropTag(req.cropTag() == null || req.cropTag().isBlank() ? null : req.cropTag().trim().toLowerCase());
-    item.setUpdatedAt(Instant.now());
-    InventoryItem saved = inventory.save(item);
-
-    // Automate Expense ledger logging when totalCost is supplied
-    if (req.totalCost() != null && req.totalCost() > 0) {
-      save(CurrentUser.id(), "expense", item.getCategory(), req.totalCost(),
-          item.getCropTag() == null ? "general" : item.getCropTag(),
-          "Inventory: " + item.getItemName() + " (" + item.getQuantityPurchased() + " " + item.getUnit() + ")",
-          LocalDate.now());
-    }
-    return inventoryView(saved, LocalDate.now());
-  }
-
-  public Map<String, Object> updateInventoryItem(long id, FinanceController.InventoryRequest req) {
-    InventoryItem item = inventory.findByIdAndFarmerId(id, CurrentUser.id())
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Inventory item not found"));
-    if (req.itemName() != null && !req.itemName().isBlank()) item.setItemName(req.itemName().trim());
-    if (req.category() != null && !req.category().isBlank()) item.setCategory(normalizeInvCategory(req.category()));
-    if (req.unit() != null && !req.unit().isBlank()) item.setUnit(req.unit().trim());
-    if (req.quantityPurchased() != null && req.quantityPurchased() >= 0) item.setQuantityPurchased(round(req.quantityPurchased()));
-    if (req.quantityUsed() != null && req.quantityUsed() >= 0) item.setQuantityUsed(round(req.quantityUsed()));
-    if (req.lowStockThreshold() != null && req.lowStockThreshold() >= 0) item.setLowStockThreshold(round(req.lowStockThreshold()));
-    if (req.expiryDate() != null) item.setExpiryDate(req.expiryDate());
-    if (req.cropTag() != null) item.setCropTag(req.cropTag().trim().toLowerCase());
-    item.setUpdatedAt(Instant.now());
-    return inventoryView(inventory.save(item), LocalDate.now());
-  }
-
-  public Map<String, Object> consumeInventory(long id, double amount) {
-    if (amount <= 0) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Consumed quantity must be positive.");
-    }
-    InventoryItem item = inventory.findByIdAndFarmerId(id, CurrentUser.id())
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Inventory item not found"));
-    double nextUsed = Math.min(item.getQuantityPurchased(), item.getQuantityUsed() + amount);
-    item.setQuantityUsed(round(nextUsed));
-    item.setUpdatedAt(Instant.now());
-    return inventoryView(inventory.save(item), LocalDate.now());
-  }
-
-  public void deleteInventoryItem(long id) {
-    InventoryItem item = inventory.findByIdAndFarmerId(id, CurrentUser.id())
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Inventory item not found"));
-    inventory.delete(item);
-  }
-
-  public Map<String, Object> estimateUpcomingCropMaterials(String crop, double acres) {
-    String c = (crop == null || crop.isBlank()) ? "onion" : crop.trim().toLowerCase(Locale.ROOT);
-    double area = Math.max(0.25, acres);
-    double seedPerAc = switch (c) {
-      case "potato" -> 650.0;
-      case "sugarcane" -> 2800.0;
-      case "soybean" -> 26.0;
-      case "cotton" -> 1.0;
-      case "wheat" -> 42.0;
-      case "tomato" -> 0.1;
-      default -> 3.5;
-    };
-    double ureaKgPerAc = "sugarcane".equals(c) ? 200.0 : "soybean".equals(c) ? 20.0 : 90.0;
-    double dapKgPerAc = "sugarcane".equals(c) ? 100.0 : 60.0;
-    double mopKgPerAc = "sugarcane".equals(c) ? 80.0 : 45.0;
-    double pesticideLitersPerAc = 1.5;
-
-    List<InventoryItem> stock = inventory.findByFarmerIdOrderByUpdatedAtDesc(CurrentUser.id());
-    double onHandSeed = sumMatchingStock(stock, "Seeds", c);
-    double onHandFert = sumMatchingStock(stock, "Fertilizer", null);
-    double onHandPest = sumMatchingStock(stock, "Pesticides", null);
-
-    double reqSeed = round(seedPerAc * area);
-    double reqFertKg = round((ureaKgPerAc + dapKgPerAc + mopKgPerAc) * area);
-    double reqPest = round(pesticideLitersPerAc * area);
-
-    List<Map<String, Object>> breakdown = List.of(
-        materialRow("Certified Seed (" + c.toUpperCase() + ")", "Seeds", reqSeed, onHandSeed, "kg"),
-        materialRow("NPK Fertilizers (Urea + DAP + MOP)", "Fertilizer", reqFertKg, onHandFert, "kg"),
-        materialRow("Crop Protection / Bio-Spray", "Pesticides", reqPest, onHandPest, "L")
-    );
-
-    Map<String, Object> out = new LinkedHashMap<>();
-    out.put("crop", c);
-    out.put("acres", area);
-    out.put("ureaKg", round(ureaKgPerAc * area));
-    out.put("dapKg", round(dapKgPerAc * area));
-    out.put("mopKg", round(mopKgPerAc * area));
-    out.put("materials", breakdown);
-    return out;
-  }
-
-  private Map<String, Object> materialRow(String label, String category, double required, double onHand, String unit) {
-    Map<String, Object> m = new LinkedHashMap<>();
-    m.put("material", label);
-    m.put("category", category);
-    m.put("unit", unit);
-    m.put("required", required);
-    m.put("inStock", round(onHand));
-    m.put("toBuy", round(Math.max(0.0, required - onHand)));
-    return m;
-  }
-
-  private double sumMatchingStock(List<InventoryItem> items, String category, String cropFilter) {
-    double total = 0.0;
-    for (InventoryItem i : items) {
-      if (!category.equalsIgnoreCase(i.getCategory())) continue;
-      if (cropFilter != null && i.getCropTag() != null && !i.getCropTag().isBlank()
-          && !cropFilter.equalsIgnoreCase(i.getCropTag())) {
-        continue;
-      }
-      double rem = Math.max(0.0, i.getQuantityPurchased() - i.getQuantityUsed());
-      if ("bags".equalsIgnoreCase(i.getUnit())) rem *= 50.0;
-      total += rem;
-    }
-    return total;
-  }
-
-  private String normalizeInvCategory(String raw) {
-    if (raw == null) return "Seeds";
-    String s = raw.trim().toLowerCase(Locale.ROOT);
-    if (s.contains("fert") || s.contains("urea") || s.contains("dap") || s.contains("npk")) return "Fertilizer";
-    if (s.contains("pest") || s.contains("spray") || s.contains("fung") || s.contains("neem")) return "Pesticides";
-    return "Seeds";
-  }
-
-  private Map<String, Object> inventoryView(InventoryItem item, LocalDate today) {
-    double remaining = round(Math.max(0.0, item.getQuantityPurchased() - item.getQuantityUsed()));
-    String stockStatus = remaining <= item.getLowStockThreshold() ? "LOW_STOCK" : "OK";
-    String expiryStatus = "VALID";
-    Long daysToExpiry = null;
-    if (item.getExpiryDate() != null) {
-      daysToExpiry = ChronoUnit.DAYS.between(today, item.getExpiryDate());
-      if (daysToExpiry < 0) expiryStatus = "EXPIRED";
-      else if (daysToExpiry <= 30) expiryStatus = "EXPIRING_SOON";
-    }
-    Map<String, Object> m = new LinkedHashMap<>();
-    m.put("id", item.getId());
-    m.put("itemName", item.getItemName());
-    m.put("category", item.getCategory());
-    m.put("unit", item.getUnit());
-    m.put("quantityPurchased", item.getQuantityPurchased());
-    m.put("quantityUsed", item.getQuantityUsed());
-    m.put("remainingQuantity", remaining);
-    m.put("lowStockThreshold", item.getLowStockThreshold());
-    m.put("stockStatus", stockStatus);
-    m.put("expiryDate", item.getExpiryDate() == null ? null : item.getExpiryDate().toString());
-    m.put("daysToExpiry", daysToExpiry);
-    m.put("expiryStatus", expiryStatus);
-    m.put("vendor", item.getVendor());
-    m.put("batchNo", item.getBatchNo());
-    m.put("cropTag", item.getCropTag());
-    m.put("updatedAt", item.getUpdatedAt().toString());
-    return m;
   }
 }

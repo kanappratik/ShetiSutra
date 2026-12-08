@@ -30,6 +30,7 @@ public class AdvisoryService {
   private final LearningProgressRepository learningProgress;
   private final CommunityPostRepository communityPosts;
   private final CommunityReplyRepository communityReplies;
+  private final DirectMessageRepository directMessages;
   private final StringRedisTemplate redis;
   private final ObjectMapper mapper;
 
@@ -40,6 +41,7 @@ public class AdvisoryService {
       LearningProgressRepository learningProgress,
       CommunityPostRepository communityPosts,
       CommunityReplyRepository communityReplies,
+      DirectMessageRepository directMessages,
       StringRedisTemplate redis,
       ObjectMapper mapper) {
     this.plans = plans;
@@ -48,6 +50,7 @@ public class AdvisoryService {
     this.learningProgress = learningProgress;
     this.communityPosts = communityPosts;
     this.communityReplies = communityReplies;
+    this.directMessages = directMessages;
     this.redis = redis;
     this.mapper = mapper;
   }
@@ -617,9 +620,82 @@ public class AdvisoryService {
     p3.setDistrict("Pune");
     p3.setCrop("tomato");
     p3.setTitle("Unseasonal hail advisory near Baramati — check PMFBY 72-hr intimation");
-    p3.setContent("Any farmer facing wind or hail lodging today remember to upload photos cleanly in the Crop Insurance Assistant within 72 hours for survey allocation.");
+    p3.setContent("Any farmer facing wind or hail lodging today remember to verify moisture & drainage early in your district channel.");
     p3.setUpvotes(19);
     communityPosts.save(p3);
+  }
+
+  public List<Map<String, Object>> listDmConversations() {
+    long uid = CurrentUser.id();
+    List<DirectMessage> all = directMessages.findRecentForUser(uid);
+    Map<Long, Map<String, Object>> peers = new LinkedHashMap<>();
+    for (DirectMessage m : all) {
+      long peerId = m.getSenderId().equals(uid) ? m.getRecipientId() : m.getSenderId();
+      String peerName = m.getSenderId().equals(uid) ? m.getRecipientName() : m.getSenderName();
+      if (!peers.containsKey(peerId)) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("peerId", peerId);
+        row.put("peerName", peerName);
+        row.put("lastMessage", m.getContent());
+        row.put("lastAt", m.getCreatedAt().toString());
+        peers.put(peerId, row);
+      }
+    }
+    return new ArrayList<>(peers.values());
+  }
+
+  public List<Map<String, Object>> getDirectMessages(long peerId) {
+    long uid = CurrentUser.id();
+    return directMessages.findThread(uid, peerId).stream()
+        .map(AdvisoryService::dmView)
+        .toList();
+  }
+
+  public Map<String, Object> sendDirectMessage(long peerId, AdvisoryController.DmRequest req) {
+    long uid = CurrentUser.id();
+    if (req.content() == null || req.content().isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Message cannot be empty.");
+    }
+    String jwtName = CurrentUser.claims().get("name") != null ? CurrentUser.claims().get("name").toString() : "Farmer";
+    String senderName = blankOrNull(req.senderName(), 95);
+    if (senderName == null) senderName = jwtName;
+    String recipientName = blankOrNull(req.recipientName(), 95);
+    if (recipientName == null) recipientName = "Farmer #" + peerId;
+
+    DirectMessage dm = new DirectMessage();
+    dm.setSenderId(uid);
+    dm.setSenderName(senderName);
+    dm.setRecipientId(peerId);
+    dm.setRecipientName(recipientName);
+    dm.setContent(req.content().trim().length() > 2450 ? req.content().trim().substring(0, 2450) : req.content().trim());
+    if (req.imageDataUrl() != null && req.imageDataUrl().startsWith("data:image/") && req.imageDataUrl().length() <= 450_000) {
+      dm.setImageDataUrl(req.imageDataUrl());
+    }
+    return dmView(directMessages.save(dm));
+  }
+
+  public Map<String, Object> deleteDirectMessage(long dmId) {
+    long uid = CurrentUser.id();
+    DirectMessage dm = directMessages.findById(dmId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Message not found"));
+    if (!dm.getSenderId().equals(uid) && !CurrentUser.isAdmin()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only sender can delete this message");
+    }
+    directMessages.delete(dm);
+    return Map.of("deleted", true, "id", dmId);
+  }
+
+  private static Map<String, Object> dmView(DirectMessage m) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("id", m.getId());
+    out.put("senderId", m.getSenderId());
+    out.put("senderName", m.getSenderName());
+    out.put("recipientId", m.getRecipientId());
+    out.put("recipientName", m.getRecipientName());
+    out.put("content", m.getContent());
+    out.put("imageDataUrl", m.getImageDataUrl());
+    out.put("createdAt", m.getCreatedAt().toString());
+    return out;
   }
 
   public Map<String, Object> askAssistant(

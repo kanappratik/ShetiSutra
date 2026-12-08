@@ -1,17 +1,18 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Camera,
   CheckCircle2,
   Hash,
-  MapPin,
-  MessageSquarePlus,
+  MessageCircle,
   Search,
   Send,
   ShieldCheck,
   ThumbsUp,
+  Trash2,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
@@ -21,6 +22,7 @@ import { CROPS, pickL10n } from "@/lib/i18n";
 interface ReplyItem {
   id: number;
   postId: number;
+  authorId: number;
   authorName: string;
   authorRole: string;
   expertVerified: boolean;
@@ -46,13 +48,30 @@ interface CommunityPost {
   createdAt: string;
 }
 
+interface DirectoryUser {
+  id: number;
+  name: string;
+  district?: string | null;
+  primaryCrop?: string | null;
+}
+
+interface DirectMsg {
+  id: number;
+  senderId: number;
+  senderName: string;
+  recipientId: number;
+  recipientName: string;
+  content: string;
+  imageDataUrl?: string | null;
+  createdAt: string;
+}
+
 const CHANNELS = [
-  { id: "all", label: "all-channels", desc: "Every discussion across ShetiSutra" },
-  { id: "ask-experts", label: "ask-agri-experts", desc: "Get KVK & Agronomy Specialist advice" },
-  { id: "crop-problems", label: "crop-problems", desc: "Upload pest, blight & leaf symptoms" },
-  { id: "general-farming", label: "general-farming", desc: "Share harvest wins & farm experiences" },
-  { id: "local-district", label: "local-district-talk", desc: "District weather, mandi & water talks" },
-  { id: "natural-organic", label: "natural-and-organic", desc: "Jeevamrit, bio-inputs & residue-free" },
+  { id: "ask-experts", label: "ask-agri-experts", desc: "Direct Q&A with agronomists" },
+  { id: "crop-problems", label: "crop-problems", desc: "Upload pest & leaf symptoms" },
+  { id: "general-farming", label: "general-farming", desc: "Share harvest & farm tips" },
+  { id: "local-district", label: "local-district-talk", desc: "District weather & mandi chat" },
+  { id: "natural-organic", label: "natural-and-organic", desc: "Jeevamrit & bio-inputs" },
 ];
 
 async function compressPhoto(file: File): Promise<string | null> {
@@ -85,24 +104,41 @@ async function compressPhoto(file: File): Promise<string | null> {
   });
 }
 
+function initials(name?: string | null): string {
+  const clean = (name || "F").trim();
+  const parts = clean.split(/\s+/);
+  return parts.length >= 2
+    ? (parts[0][0] + parts[1][0]).toUpperCase()
+    : clean.slice(0, 2).toUpperCase();
+}
+
 export default function FarmerCommunityPage() {
   const { farmer, token, adminSession, lang } = useAuth();
-  const [channel, setChannel] = useState("all");
-  const [districtFilter, setDistrictFilter] = useState("");
-  const [search, setSearch] = useState("");
-  const [posts, setPosts] = useState<CommunityPost[]>([]);
-  const [loading, setLoading] = useState(false);
+  const myId = adminSession ? adminSession.id : (farmer?.id ?? null);
+  const myName = adminSession?.name || farmer?.name || "Farmer";
 
-  // New Thread Composer
-  const [composeOpen, setComposeOpen] = useState(false);
-  const [postChannel, setPostChannel] = useState("ask-experts");
-  const [postCrop, setPostCrop] = useState(farmer?.primaryCrop || "onion");
-  const [postTitle, setPostTitle] = useState("");
-  const [postContent, setPostContent] = useState("");
-  const [postPhoto, setPostPhoto] = useState<string | null>(null);
-  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
-  const [posting, setPosting] = useState(false);
+  // Discord view mode: Channel chat OR Person-to-Person 1-on-1 DM
+  const [viewMode, setViewMode] = useState<"channel" | "dm">("channel");
+  const [channel, setChannel] = useState("ask-experts");
+  const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [search, setSearch] = useState("");
+
+  // Person-to-Person DM states
+  const [members, setMembers] = useState<DirectoryUser[]>([]);
+  const [activePeer, setActivePeer] = useState<DirectoryUser | null>(null);
+  const [dmThread, setDmThread] = useState<DirectMsg[]>([]);
+  const [memberSearch, setMemberSearch] = useState("");
+
+  // Composer & Reply states
+  const [composerText, setComposerText] = useState("");
+  const [composerCrop, setComposerCrop] = useState(farmer?.primaryCrop || "onion");
+  const [composerPhoto, setComposerPhoto] = useState<string | null>(null);
+  const [openThreadId, setOpenThreadId] = useState<number | null>(null);
+  const [replyText, setReplyText] = useState<Record<number, string>>({});
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -111,396 +147,573 @@ export default function FarmerCommunityPage() {
     const qCrop = p.get("crop");
     const qTitle = p.get("title");
     const qNotes = p.get("notes");
-    if (qCh) {
+    if (qCh && CHANNELS.some((c) => c.id === qCh)) {
+      setViewMode("channel");
       setChannel(qCh);
-      setPostChannel(qCh);
     }
-    if (qCrop) setPostCrop(qCrop);
+    if (qCrop) setComposerCrop(qCrop);
     if (qTitle || qNotes) {
-      setComposeOpen(true);
-      if (qTitle) setPostTitle(qTitle);
-      if (qNotes) setPostContent(qNotes);
+      setComposerText([qTitle, qNotes].filter(Boolean).join(" — "));
     }
   }, []);
 
-  const loadPosts = async () => {
-    setLoading(true);
+  const loadDirectory = async () => {
+    if (!token && !adminSession) return;
     try {
-      const qs = new URLSearchParams();
-      if (channel !== "all") qs.set("channel", channel);
-      if (districtFilter.trim()) qs.set("district", districtFilter.trim());
+      const list = await apiRequest<DirectoryUser[]>("/api/auth/users/directory");
+      const others = (list || []).filter((u) => u.id !== myId);
+      setMembers(others);
+    } catch {
+      // ignore if signed out
+    }
+  };
+
+  const loadChannelPosts = async () => {
+    try {
+      const qs = new URLSearchParams({ channel });
       if (search.trim()) qs.set("q", search.trim());
       const rows = await apiRequest<CommunityPost[]>(`/api/advisory/community/posts?${qs.toString()}`);
-      setPosts(rows || []);
+      // Chronological order like Discord (oldest top, newest bottom)
+      setPosts([...(rows || [])].reverse());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load community discussions.");
-    } finally {
-      setLoading(false);
+      setError(e instanceof Error ? e.message : "Could not load channel messages.");
+    }
+  };
+
+  const loadDmThread = async (peerId: number) => {
+    if (!token && !adminSession) return;
+    try {
+      const msgs = await apiRequest<DirectMsg[]>(`/api/advisory/community/dm/${peerId}`);
+      setDmThread(msgs || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load direct messages.");
     }
   };
 
   useEffect(() => {
-    loadPosts().catch(() => undefined);
+    loadDirectory().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel, districtFilter]);
+  }, [token, adminSession, myId]);
 
-  const submitPost = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (viewMode === "channel") {
+      loadChannelPosts().catch(() => undefined);
+    } else if (activePeer) {
+      loadDmThread(activePeer.id).catch(() => undefined);
+    }
+    const timer = setInterval(() => {
+      if (viewMode === "channel") {
+        loadChannelPosts().catch(() => undefined);
+      } else if (activePeer) {
+        loadDmThread(activePeer.id).catch(() => undefined);
+      }
+    }, 4500);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, channel, activePeer?.id, search]);
+
+  const startDmWithAuthor = (peerId: number, peerName: string) => {
     if (!token && !adminSession) {
-      setError("Please sign in to post in Farmer Community.");
+      setError("Please sign in to start a direct chat.");
       return;
     }
-    setPosting(true);
+    if (peerId === 0 || peerId === myId) return;
+    const found = members.find((m) => m.id === peerId) || { id: peerId, name: peerName };
+    setActivePeer(found);
+    setViewMode("dm");
+  };
+
+  const handleSendMain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const txt = composerText.trim();
+    if (!txt && !composerPhoto) return;
+    if (!token && !adminSession) {
+      setError("Please sign in to send messages.");
+      return;
+    }
+    setSending(true);
     setError("");
     try {
-      await apiRequest("/api/advisory/community/posts", {
-        method: "POST",
-        body: JSON.stringify({
-          channel: postChannel,
-          authorName: adminSession?.name || farmer?.name || "Farmer",
-          district: farmer?.district || "Pune",
-          crop: postCrop,
-          title: postTitle.trim(),
-          content: postContent.trim(),
-          imageDataUrl: postPhoto,
-        }),
-      });
-      setPostTitle("");
-      setPostContent("");
-      setPostPhoto(null);
-      setComposeOpen(false);
-      setChannel(postChannel);
-      await loadPosts();
+      if (viewMode === "dm" && activePeer) {
+        await apiRequest(`/api/advisory/community/dm/${activePeer.id}`, {
+          method: "POST",
+          body: JSON.stringify({
+            senderName: myName,
+            recipientName: activePeer.name,
+            content: txt || "Shared a field image",
+            imageDataUrl: composerPhoto,
+          }),
+        });
+        setComposerText("");
+        setComposerPhoto(null);
+        await loadDmThread(activePeer.id);
+      } else {
+        const autoTitle = txt.length > 72 ? `${txt.slice(0, 69)}...` : (txt || "Field Crop Photo");
+        await apiRequest("/api/advisory/community/posts", {
+          method: "POST",
+          body: JSON.stringify({
+            channel,
+            authorName: myName,
+            district: farmer?.district || "Pune",
+            crop: composerCrop,
+            title: autoTitle,
+            content: txt || "See attached crop photo for expert review.",
+            imageDataUrl: composerPhoto,
+          }),
+        });
+        setComposerText("");
+        setComposerPhoto(null);
+        await loadChannelPosts();
+      }
+      setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: "smooth" }), 80);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not publish post.");
+      setError(e instanceof Error ? e.message : "Failed to send message.");
     } finally {
-      setPosting(false);
+      setSending(false);
     }
   };
 
-  const sendReply = async (postId: number) => {
-    const text = (replyDrafts[postId] || "").trim();
-    if (!text) return;
+  const sendThreadReply = async (postId: number) => {
+    const txt = (replyText[postId] || "").trim();
+    if (!txt) return;
     if (!token && !adminSession) {
       setError("Please sign in to reply.");
       return;
     }
+    setReplyText((prev) => ({ ...prev, [postId]: "" }));
     try {
       await apiRequest(`/api/advisory/community/posts/${postId}/replies`, {
         method: "POST",
         body: JSON.stringify({
-          authorName: adminSession?.name || farmer?.name || "Farmer",
-          content: text,
+          authorName: myName,
+          content: txt,
           asExpert: Boolean(adminSession),
         }),
       });
-      setReplyDrafts((prev) => ({ ...prev, [postId]: "" }));
-      await loadPosts();
+      await loadChannelPosts();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not post reply.");
+      setError(e instanceof Error ? e.message : "Reply failed.");
     }
   };
 
-  const toggleUpvote = async (postId: number) => {
-    if (!token && !adminSession) return;
-    try {
-      await apiRequest(`/api/advisory/community/posts/${postId}/upvote`, { method: "POST" });
-      await loadPosts();
-    } catch {
-      // ignore
-    }
+  const deletePost = async (postId: number) => {
+    await apiRequest(`/api/advisory/community/posts/${postId}`, { method: "DELETE" });
+    await loadChannelPosts();
   };
 
-  const toggleResolved = async (postId: number) => {
-    if (!token && !adminSession) return;
-    try {
-      await apiRequest(`/api/advisory/community/posts/${postId}/resolve`, { method: "POST" });
-      await loadPosts();
-    } catch {
-      // ignore
-    }
+  const deleteDmMsg = async (dmId: number) => {
+    if (!activePeer) return;
+    await apiRequest(`/api/advisory/community/dm/message/${dmId}`, { method: "DELETE" });
+    await loadDmThread(activePeer.id);
   };
+
+  const filteredMembers = members.filter((m) =>
+    !memberSearch.trim()
+      ? true
+      : m.name.toLowerCase().includes(memberSearch.toLowerCase()) ||
+        (m.district || "").toLowerCase().includes(memberSearch.toLowerCase())
+  );
+
+  const activeChannelObj = CHANNELS.find((c) => c.id === channel) || CHANNELS[0];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#19C765]">
             <Users className="h-3.5 w-3.5" />
-            Farmer Community &amp; Expert Connect
+            Discord-Style Channels &amp; Person-to-Person Direct Chat
           </span>
-          <h1 className="text-2xl font-extrabold text-[#0D2414] dark:text-white">
-            ShetiSutra Kisan Chaupal (Channels &amp; Experts)
+          <h1 className="text-xl font-extrabold text-[#0D2414] dark:text-white">
+            ShetiSutra Community Hub
           </h1>
-          <p className="text-xs text-[#4F6B57] dark:text-[#98B4A0]">
-            Ask agricultural experts, upload crop problems, share field experiences, and discuss district issues together.
-          </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setComposeOpen((v) => !v)}
-          className="btn-lime text-xs"
-        >
-          <MessageSquarePlus className="h-4 w-4" />
-          {composeOpen ? "Close Composer" : "Ask Question / Share Post"}
-        </button>
+        {!token && !adminSession && (
+          <Link href="/login" className="btn-lime min-h-0 px-4 py-2 text-xs">
+            Sign In to Chat &amp; DM Farmers
+          </Link>
+        )}
       </div>
 
       {error && (
-        <div className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 text-xs font-semibold text-rose-500">
+        <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs font-semibold text-rose-400">
           {error}
         </div>
       )}
 
-      {/* Discord-Style 2-Pane Channels + Thread Feed */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        {/* Left Server Channels Sidebar */}
-        <aside className="card space-y-3 p-3.5 lg:col-span-3 h-fit">
-          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#789582]">
-            Community Channels
+      {/* Discord Workspace Container */}
+      <div className="grid overflow-hidden rounded-md border border-[#c8ded0] bg-white shadow-xl lg:grid-cols-12 dark:border-[#164028] dark:bg-[#050805]">
+        {/* Left Server Rail: Channels + Direct Messages */}
+        <aside className="flex flex-col border-b border-[#c8ded0] bg-[#f4f9f5] p-3 lg:col-span-3 lg:border-b-0 lg:border-r dark:border-[#164028] dark:bg-[#080F0A]">
+          <div className="mb-2 text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
+            # Community Channels
           </div>
-          <div className="space-y-1">
-            {CHANNELS.map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setChannel(ch.id)}
-                className={`w-full rounded-sm px-2.5 py-2 text-left transition ${
-                  channel === ch.id
-                    ? "bg-[#A5F02F] text-black font-extrabold"
-                    : "text-[#36503e] hover:bg-[#eef6f0] dark:text-[#C4D6CA] dark:hover:bg-[#0C1911]"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-bold">
-                  <Hash className="h-3.5 w-3.5 shrink-0" />
-                  <span>{ch.label}</span>
-                </div>
-                <div className={`text-[10px] mt-0.5 ${channel === ch.id ? "text-black/75" : "text-[#789582]"}`}>
-                  {ch.desc}
-                </div>
-              </button>
-            ))}
+          <div className="space-y-0.5">
+            {CHANNELS.map((ch) => {
+              const selected = viewMode === "channel" && channel === ch.id;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => {
+                    setViewMode("channel");
+                    setChannel(ch.id);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-xs transition ${
+                    selected
+                      ? "bg-[#A5F02F] font-extrabold text-black"
+                      : "font-semibold text-[#36503e] hover:bg-[#e5f2e9] dark:text-[#A7B9AC] dark:hover:bg-[#0F1E14] dark:hover:text-white"
+                  }`}
+                >
+                  <Hash className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  <span className="truncate">{ch.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="border-t border-[#c8ded0] pt-3 space-y-2 dark:border-[#163621]">
-            <label className="block text-[10px] font-bold uppercase text-[#789582]">Filter by District</label>
+          <div className="mt-4 border-t border-[#c8ded0] pt-3 dark:border-[#164028]">
+            <div className="mb-2 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
+              <span>@ Direct Messages</span>
+              <span className="rounded bg-[#143B25] px-1.5 py-0.5 text-[9px] text-[#A5F02F]">
+                {members.length} Farmers
+              </span>
+            </div>
+
             <input
-              value={districtFilter}
-              onChange={(e) => setDistrictFilter(e.target.value)}
-              placeholder="e.g. Nashik, Sangli, Pune"
-              className="input h-8 min-h-0 text-xs"
+              value={memberSearch}
+              onChange={(e) => setMemberSearch(e.target.value)}
+              placeholder="Find farmer to DM..."
+              className="mb-2 w-full rounded-sm border border-[#c8ded0] bg-white px-2.5 py-1.5 text-[11px] text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
             />
+
+            <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+              {!token && !adminSession ? (
+                <div className="px-2 py-2 text-[11px] text-[#789582]">Sign in to chat 1-on-1 with farmers.</div>
+              ) : filteredMembers.length === 0 ? (
+                <div className="px-2 py-2 text-[11px] text-[#789582]">No other registered members yet.</div>
+              ) : (
+                filteredMembers.map((m) => {
+                  const selected = viewMode === "dm" && activePeer?.id === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setActivePeer(m);
+                        setViewMode("dm");
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left transition ${
+                        selected
+                          ? "bg-[#19C765] font-extrabold text-black"
+                          : "hover:bg-[#e5f2e9] dark:hover:bg-[#0F1E14]"
+                      }`}
+                    >
+                      <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#143B25] text-[10px] font-black text-[#A5F02F]">
+                        {initials(m.name)}
+                        <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-black bg-[#19C765]" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className={`truncate text-xs font-bold ${selected ? "text-black" : "text-[#0D2414] dark:text-white"}`}>
+                          {m.name}
+                        </div>
+                        <div className={`truncate text-[10px] ${selected ? "text-black/75" : "text-[#789582]"}`}>
+                          {m.district || "Farmer"}{m.primaryCrop ? ` • ${m.primaryCrop}` : ""}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
         </aside>
 
-        {/* Right Feed & Composer */}
-        <div className="space-y-4 lg:col-span-9">
-          {composeOpen && (
-            <form onSubmit={submitPost} className="card space-y-3 border-[#19C765]/50">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#0D2414] dark:text-white">
-                  Post to Community Channel
-                </h2>
-                {!token && !adminSession && (
-                  <Link href="/login" className="text-xs font-bold text-[#19C765] underline">
-                    Sign in to publish
-                  </Link>
-                )}
-              </div>
-
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                <select className="input text-xs" value={postChannel} onChange={(e) => setPostChannel(e.target.value)}>
-                  {CHANNELS.filter((c) => c.id !== "all").map((c) => (
-                    <option key={c.id} value={c.id}>#{c.label}</option>
-                  ))}
-                </select>
-                <select className="input text-xs" value={postCrop} onChange={(e) => setPostCrop(e.target.value)}>
-                  {CROPS.map((c) => <option key={c.id} value={c.id}>{pickL10n(c.label, lang)}</option>)}
-                </select>
-              </div>
-
-              <input
-                required
-                className="input text-xs"
-                value={postTitle}
-                onChange={(e) => setPostTitle(e.target.value)}
-                placeholder="Topic title (e.g. Purple spots on onion leaves after rain — what spray?)"
-              />
-
-              <textarea
-                required
-                rows={3}
-                className="input text-xs"
-                value={postContent}
-                onChange={(e) => setPostContent(e.target.value)}
-                placeholder="Describe your crop problem, stage, district weather, or experience..."
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="btn-secondary cursor-pointer min-h-0 px-3 py-1.5 text-xs">
-                  <Camera className="h-3.5 w-3.5" />
-                  {postPhoto ? "Photo Attached ✓" : "Upload Crop Problem Photo"}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (f) setPostPhoto(await compressPhoto(f));
-                    }}
-                  />
-                </label>
-
-                <button type="submit" disabled={posting} className="btn-lime min-h-0 px-4 py-2 text-xs">
-                  <Send className="h-3.5 w-3.5" />
-                  {posting ? "Publishing..." : "Post & Get Expert Help"}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Search Feed */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              loadPosts();
-            }}
-            className="flex gap-2"
-          >
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#789582]" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search crop problems, expert replies, or district topics..."
-                className="input h-9 min-h-0 pl-9 text-xs"
-              />
-            </div>
-            <button type="submit" className="btn-secondary h-9 min-h-0 px-4 text-xs">
-              Search
-            </button>
-          </form>
-
-          {loading ? (
-            <div className="card p-6 text-center text-xs text-[#789582]">Loading discussions...</div>
-          ) : posts.length === 0 ? (
-            <div className="card p-6 text-center text-xs text-[#789582]">
-              No discussions match this filter yet. Click &ldquo;Ask Question / Share Post&rdquo; to start one!
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {posts.map((post) => (
-                <article key={post.id} className="card space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="rounded-sm bg-[#143B25] px-2 py-0.5 font-bold text-[#A5F02F]">
-                          #{post.channel}
-                        </span>
-                        {post.crop && (
-                          <span className="rounded-sm border border-[#19C765]/30 px-2 py-0.5 font-bold capitalize text-[#19C765]">
-                            {post.crop}
-                          </span>
-                        )}
-                        {post.district && (
-                          <span className="inline-flex items-center gap-0.5 text-[#789582]">
-                            <MapPin className="h-3 w-3" /> {post.district}
-                          </span>
-                        )}
-                        {post.resolved && (
-                          <span className="inline-flex items-center gap-1 rounded-sm bg-[#19C765]/20 px-2 py-0.5 font-bold text-[#19C765]">
-                            <CheckCircle2 className="h-3 w-3" /> Solved
-                          </span>
-                        )}
-                      </div>
-
-                      <h3 className="text-base font-extrabold text-[#0D2414] dark:text-white">{post.title}</h3>
-                      <div className="text-[11px] text-[#789582]">
-                        Posted by <strong className="text-[#0D2414] dark:text-[#C4D6CA]">{post.authorName}</strong> •{" "}
-                        {new Date(post.createdAt).toLocaleString()}
-                      </div>
+        {/* Right Discord Live Chat Panel */}
+        <div className="flex h-[620px] flex-col lg:col-span-9">
+          {/* Active Room Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#c8ded0] bg-[#eef6f0] px-4 py-2.5 dark:border-[#164028] dark:bg-[#070E09]">
+            <div className="flex items-center gap-2">
+              {viewMode === "dm" && activePeer ? (
+                <>
+                  <UserCheck className="h-4 w-4 text-[#A5F02F]" />
+                  <div>
+                    <div className="text-sm font-extrabold text-[#0D2414] dark:text-white">
+                      @{activePeer.name}
                     </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleUpvote(post.id)}
-                        className="inline-flex items-center gap-1 rounded-sm border border-[#19C765]/40 bg-[#f4f9f5] px-2.5 py-1 text-xs font-bold text-[#15803d] hover:border-[#A5F02F] dark:bg-[#07180d] dark:text-[#A5F02F]"
-                      >
-                        <ThumbsUp className="h-3.5 w-3.5" /> {post.upvotes}
-                      </button>
-                      {(farmer?.id === post.farmerId || adminSession) && (
-                        <button
-                          type="button"
-                          onClick={() => toggleResolved(post.id)}
-                          className="rounded-sm border border-[#c8ded0] px-2 py-1 text-[11px] font-bold text-[#36503e] hover:border-[#19C765] dark:border-[#163621] dark:text-[#C4D6CA]"
-                        >
-                          {post.resolved ? "Reopen" : "Mark Solved"}
-                        </button>
-                      )}
+                    <div className="text-[11px] text-[#789582]">
+                      Private Person-to-Person Chat • {activePeer.district || "ShetiSutra Member"}
                     </div>
                   </div>
-
-                  <p className="text-xs leading-relaxed text-[#36503e] dark:text-[#DCE9E0]">{post.content}</p>
-
-                  {post.imageDataUrl && (
-                    <img
-                      src={post.imageDataUrl}
-                      alt={post.title}
-                      className="max-h-64 rounded-md border border-[#163621] object-cover"
-                    />
-                  )}
-
-                  {/* Threaded Expert & Farmer Replies */}
-                  <div className="space-y-2 border-t border-[#c8ded0] pt-3 dark:border-[#163621]">
-                    <div className="text-[11px] font-bold uppercase text-[#789582]">
-                      Replies ({post.replies.length})
+                </>
+              ) : (
+                <>
+                  <Hash className="h-4 w-4 text-[#19C765]" />
+                  <div>
+                    <div className="text-sm font-extrabold text-[#0D2414] dark:text-white">
+                      {activeChannelObj.label}
                     </div>
-                    {post.replies.map((rep) => (
-                      <div
-                        key={rep.id}
-                        className={`rounded-md border p-2.5 text-xs ${
-                          rep.expertVerified
-                            ? "border-[#19C765]/50 bg-[#eef6f0] dark:border-[#19C765]/40 dark:bg-[#07180d]"
-                            : "border-[#c8ded0] bg-[#f8fcf9] dark:border-[#163621] dark:bg-[#050805]"
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 font-bold">
-                          <span className="text-[#0D2414] dark:text-white">{rep.authorName}</span>
-                          {rep.expertVerified && (
-                            <span className="inline-flex items-center gap-0.5 rounded-sm bg-[#A5F02F] px-1.5 py-0.5 text-[10px] font-extrabold text-black">
-                              <ShieldCheck className="h-3 w-3" /> EXPERT
+                    <div className="text-[11px] text-[#789582]">{activeChannelObj.desc}</div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {viewMode === "channel" && (
+              <div className="relative w-52">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#789582]" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search channel..."
+                  className="w-full rounded-sm border border-[#c8ded0] bg-white py-1.5 pl-8 pr-2.5 text-xs text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Scrollable Message Stream */}
+          <div className="flex-1 space-y-3 overflow-y-auto p-4">
+            {viewMode === "dm" ? (
+              !activePeer ? (
+                <div className="py-16 text-center text-xs text-[#789582]">
+                  Select a farmer on the left under Direct Messages to start a private 1-on-1 chat.
+                </div>
+              ) : dmThread.length === 0 ? (
+                <div className="py-16 text-center text-xs text-[#789582]">
+                  Start of your private conversation with <strong className="text-[#A5F02F]">@{activePeer.name}</strong>. Say hello below!
+                </div>
+              ) : (
+                dmThread.map((m) => {
+                  const isMe = m.senderId === myId;
+                  return (
+                    <div key={m.id} className="group flex items-start gap-3 rounded-md p-2 hover:bg-[#f4f9f5] dark:hover:bg-[#0A140D]">
+                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-black ${isMe ? "bg-[#A5F02F] text-black" : "bg-[#143B25] text-[#A5F02F]"}`}>
+                        {initials(m.senderName)}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className={`font-extrabold ${isMe ? "text-[#15803d] dark:text-[#A5F02F]" : "text-[#0D2414] dark:text-white"}`}>
+                              {m.senderName}
                             </span>
+                            <span className="text-[10px] text-[#789582]">
+                              {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                          </div>
+                          {isMe && (
+                            <button
+                              type="button"
+                              onClick={() => deleteDmMsg(m.id)}
+                              className="opacity-0 group-hover:opacity-100 text-rose-500 p-1 hover:bg-rose-500/10 rounded"
+                              title="Delete message"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           )}
                         </div>
-                        <p className="mt-1 leading-relaxed text-[#36503e] dark:text-[#C4D6CA]">{rep.content}</p>
+                        <p className="text-xs leading-relaxed text-[#0D2414] dark:text-[#DCE9E0]">{m.content}</p>
+                        {m.imageDataUrl && (
+                          <img src={m.imageDataUrl} alt="Attachment" className="max-h-52 rounded border border-[#164028] object-cover" />
+                        )}
                       </div>
-                    ))}
+                    </div>
+                  );
+                })
+              )
+            ) : posts.length === 0 ? (
+              <div className="py-16 text-center text-xs text-[#789582]">
+                No messages in #{activeChannelObj.label} yet. Type below to ask experts or start discussing!
+              </div>
+            ) : (
+              posts.map((post) => {
+                const isMine = post.farmerId === myId || Boolean(adminSession);
+                const threadOpen = openThreadId === post.id || post.replies.length > 0;
+                return (
+                  <div key={post.id} className="group rounded-md border border-transparent p-2.5 hover:border-[#164028] hover:bg-[#f4f9f5] dark:hover:bg-[#09120C]">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#143B25] text-xs font-black text-[#A5F02F]">
+                        {initials(post.authorName)}
+                      </div>
 
-                    {(token || adminSession) && (
-                      <div className="flex gap-2 pt-1">
-                        <input
-                          value={replyDrafts[post.id] || ""}
-                          onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))}
-                          placeholder={`Reply to #${post.channel}...`}
-                          className="input h-8 min-h-0 flex-1 text-xs"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => sendReply(post.id)}
-                          className="btn-lime h-8 min-h-0 px-3 text-xs"
-                        >
-                          Reply
-                        </button>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="font-extrabold text-[#0D2414] dark:text-white">{post.authorName}</span>
+                            {post.authorRole === "expert" && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-[#A5F02F] px-1.5 py-0.5 text-[9px] font-black text-black">
+                                <ShieldCheck className="h-2.5 w-2.5" /> EXPERT
+                              </span>
+                            )}
+                            {post.crop && (
+                              <span className="rounded bg-[#143B25] px-1.5 py-0.5 text-[10px] font-bold capitalize text-[#A5F02F]">
+                                {post.crop}
+                              </span>
+                            )}
+                            {post.district && (
+                              <span className="text-[10px] text-[#789582]">{post.district}</span>
+                            )}
+                            <span className="text-[10px] text-[#789582]">
+                              • {new Date(post.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                            {post.resolved && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#19C765]">
+                                <CheckCircle2 className="h-3 w-3" /> Solved
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => apiRequest(`/api/advisory/community/posts/${post.id}/upvote`, { method: "POST" }).then(loadChannelPosts)}
+                              className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-bold text-[#19C765] hover:bg-[#143B25]"
+                            >
+                              <ThumbsUp className="h-3 w-3" /> {post.upvotes}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOpenThreadId(openThreadId === post.id ? null : post.id)}
+                              className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-bold text-[#789582] hover:text-white"
+                            >
+                              <MessageCircle className="h-3 w-3" /> Reply
+                            </button>
+                            {post.farmerId > 0 && post.farmerId !== myId && (
+                              <button
+                                type="button"
+                                onClick={() => startDmWithAuthor(post.farmerId, post.authorName)}
+                                className="inline-flex items-center gap-1 rounded bg-[#143B25]/70 px-2 py-0.5 text-[10px] font-bold text-[#A5F02F] hover:bg-[#19C765] hover:text-black"
+                                title="Private 1-on-1 Chat"
+                              >
+                                DM
+                              </button>
+                            )}
+                            {isMine && post.farmerId > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => deletePost(post.id)}
+                                className="rounded p-1 text-rose-500 hover:bg-rose-500/10"
+                                title="Delete post"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {post.title !== post.content && (
+                          <div className="text-xs font-bold text-[#15803d] dark:text-[#A5F02F]">{post.title}</div>
+                        )}
+                        <p className="text-xs leading-relaxed text-[#0D2414] dark:text-[#DCE9E0]">{post.content}</p>
+                        {post.imageDataUrl && (
+                          <img src={post.imageDataUrl} alt={post.title} className="max-h-56 rounded border border-[#164028] object-cover" />
+                        )}
+
+                        {/* Compact Discord Thread Replies */}
+                        {threadOpen && (
+                          <div className="mt-2 space-y-1.5 border-l-2 border-[#164028] pl-3">
+                            {post.replies.map((rep) => (
+                              <div key={rep.id} className="text-xs">
+                                <span className={`font-extrabold ${rep.expertVerified ? "text-[#A5F02F]" : "text-[#0D2414] dark:text-white"}`}>
+                                  {rep.authorName}
+                                </span>
+                                {rep.expertVerified && (
+                                  <span className="ml-1.5 rounded bg-[#A5F02F] px-1 py-0.2 text-[9px] font-black text-black">
+                                    EXPERT
+                                  </span>
+                                )}
+                                <span className="ml-2 text-[#36503e] dark:text-[#C4D6CA]">{rep.content}</span>
+                              </div>
+                            ))}
+
+                            {(token || adminSession) && (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void sendThreadReply(post.id);
+                                }}
+                                className="flex gap-1.5 pt-1"
+                              >
+                                <input
+                                  value={replyText[post.id] || ""}
+                                  onChange={(e) => setReplyText((prev) => ({ ...prev, [post.id]: e.target.value }))}
+                                  placeholder={`Reply to ${post.authorName}...`}
+                                  className="flex-1 rounded-sm border border-[#c8ded0] bg-white px-2.5 py-1 text-xs text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
+                                />
+                                <button type="submit" className="btn-lime min-h-0 px-3 py-1 text-[11px]">
+                                  Send
+                                </button>
+                              </form>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </div>
-                </article>
-              ))}
-            </div>
-          )}
+                );
+              })
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          {/* Pinned Bottom Discord Composer */}
+          <form
+            onSubmit={handleSendMain}
+            className="flex flex-wrap items-center gap-2 border-t border-[#c8ded0] bg-[#eef6f0] p-3 dark:border-[#164028] dark:bg-[#070E09]"
+          >
+            <label
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-[#c8ded0] bg-white text-[#19C765] hover:border-[#A5F02F] dark:border-[#164028] dark:bg-black"
+              title="Attach Crop Photo"
+            >
+              <Camera className="h-4 w-4" />
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) setComposerPhoto(await compressPhoto(f));
+                }}
+              />
+            </label>
+
+            {viewMode === "channel" && (
+              <select
+                value={composerCrop}
+                onChange={(e) => setComposerCrop(e.target.value)}
+                className="h-9 rounded-sm border border-[#c8ded0] bg-white px-2 text-xs font-bold text-[#0D2414] outline-none dark:border-[#164028] dark:bg-black dark:text-white"
+              >
+                {CROPS.map((c) => <option key={c.id} value={c.id}>{pickL10n(c.label, lang)}</option>)}
+              </select>
+            )}
+
+            <input
+              value={composerText}
+              onChange={(e) => setComposerText(e.target.value)}
+              placeholder={
+                viewMode === "dm" && activePeer
+                  ? `Message @${activePeer.name} privately...`
+                  : `Message #${activeChannelObj.label} (press Enter to send)...`
+              }
+              className="h-9 flex-1 rounded-sm border border-[#c8ded0] bg-white px-3 text-xs text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
+            />
+
+            {composerPhoto && (
+              <span className="rounded bg-[#143B25] px-2 py-1 text-[10px] font-bold text-[#A5F02F]">
+                Photo ✓
+              </span>
+            )}
+
+            <button
+              type="submit"
+              disabled={sending || (viewMode === "dm" && !activePeer)}
+              className="btn-lime h-9 min-h-0 px-4 text-xs"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {sending ? "..." : "Send"}
+            </button>
+          </form>
         </div>
       </div>
     </div>
