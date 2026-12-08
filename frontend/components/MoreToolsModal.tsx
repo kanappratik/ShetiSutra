@@ -12,7 +12,6 @@ import {
   ShoppingBag,
   GraduationCap,
   Landmark,
-  Users,
 } from "lucide-react";
 import { Lang, L10n, pickL10n } from "@/lib/i18n";
 
@@ -61,15 +60,8 @@ const TOOL_CATEGORIES: ToolCategory[] = [
   },
   {
     id: "community-market-learn",
-    heading: { en: "Community, Market & Academy", hi: "समुदाय, बाज़ार व शिक्षा", mr: "समुदाय, बाजार व शिक्षण" },
+    heading: { en: "Market, Schemes & Academy", hi: "बाज़ार, योजनाएँ व शिक्षा", mr: "बाजार, योजना व शिक्षण" },
     items: [
-      {
-        id: "farmer-community",
-        href: "/community",
-        icon: Users,
-        title: { en: "Community Channels & Direct Chat", hi: "किसान समुदाय व 1-on-1 चैट", mr: "शेतकरी समुदाय व थेट चॅट" },
-        desc: { en: "Discord-style channels, experts & private DMs", hi: "विशेषज्ञों व किसानों से सीधा 1-on-1 चैट", mr: "चॅनेल चर्चा व शेतकऱ्यांशी थेट 1-on-1 चॅट" },
-      },
       {
         id: "learning-hub",
         href: "/learning",

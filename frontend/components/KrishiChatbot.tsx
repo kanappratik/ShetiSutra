@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Bot,
   Send,
@@ -11,6 +12,7 @@ import {
   ArrowUpRight,
   MessageCircle,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -67,6 +69,7 @@ export function KrishiChatbot() {
   const { farmer, token, lang } = useAuth();
   const [chatLang, setChatLang] = useState<Lang>(lang);
   const router = useRouter();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [thinking, setThinking] = useState(false);
@@ -385,17 +388,36 @@ export function KrishiChatbot() {
 
   return (
     <>
-      {/* Persistent Sharp Floating Chatbot Launcher (Separate from Voice Bot) */}
+      {/* Floating Community Circle Logo + AI Chatbot Launcher Stack */}
       {!open && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="no-print fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 rounded-sm border border-[#19C765] bg-[#A5F02F] px-4 py-2.5 text-xs font-extrabold text-[#000000] shadow-xl transition hover:bg-[#b7f655] lg:bottom-6 lg:right-6"
-          aria-label="Open Krishi Chatbot"
-        >
-          <MessageCircle className="h-4 w-4" />
-          <span>{pickL10n({ en: "Ask AI Chatbot", hi: "कृषि चैटबॉट", mr: "कृषी चॅटबॉट" }, chatLang)}</span>
-        </button>
+        <div className="no-print fixed bottom-20 right-4 z-40 flex flex-col items-end gap-2.5 lg:bottom-6 lg:right-6">
+          <Link
+            href="/community"
+            className={`group relative flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-xl transition-all duration-200 hover:scale-110 ${
+              pathname === "/community"
+                ? "border-white bg-[#A5F02F] text-black shadow-[0_0_24px_rgba(165,240,47,0.45)]"
+                : "border-[#A5F02F] bg-[#07150D] text-[#A5F02F] shadow-[0_0_20px_rgba(25,199,101,0.3)] hover:bg-[#102919]"
+            }`}
+            aria-label="Open Community Channels & Direct Chat"
+            title={pickL10n({ en: "Community & Direct Chat", hi: "किसान समुदाय व 1-on-1 चैट", mr: "शेतकरी समुदाय व थेट चॅट" }, chatLang)}
+          >
+            <Users className="h-5 w-5" />
+            <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[#050805] bg-[#19C765]" />
+            <span className="pointer-events-none absolute right-14 hidden whitespace-nowrap rounded-full border border-[#19C765]/50 bg-[#050805] px-3 py-1 text-[11px] font-bold text-[#A5F02F] shadow-lg group-hover:inline-block">
+              {pickL10n({ en: "Community & 1-on-1 Chat", hi: "किसान समुदाय व चैट", mr: "समुदाय व थेट चॅट" }, chatLang)}
+            </span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="inline-flex items-center gap-2 rounded-full border border-[#19C765] bg-[#A5F02F] px-4 py-2.5 text-xs font-extrabold text-[#000000] shadow-xl transition hover:bg-[#b7f655]"
+            aria-label="Open Krishi Chatbot"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>{pickL10n({ en: "Ask AI Chatbot", hi: "कृषि चैटबॉट", mr: "कृषी चॅटबॉट" }, chatLang)}</span>
+          </button>
+        </div>
       )}
 
       {/* Sharp Architectural Pure-Black Chatbot Panel */}

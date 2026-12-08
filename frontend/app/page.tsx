@@ -41,6 +41,7 @@ interface FinanceSummary {
   income?: number;
   expense?: number;
   profit?: number;
+  byCategory?: Record<string, number>;
 }
 
 interface WeatherSummary {
@@ -554,13 +555,14 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* 3. Shadcn UI Graphs */}
+      {/* 3. Fresh Visual Analytics Studio (Area, Pie & Bar Charts) */}
       <FarmCharts
         weatherDays={weather?.days}
         irrigationSchedule={irrPlan?.schedule}
         income={finance?.income}
         expense={finance?.expense}
         profit={finance?.profit}
+        byCategory={finance?.byCategory}
         lang={lang}
       />
     </div>

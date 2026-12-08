@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { IndianRupee, Receipt, Trash2, FileText } from "lucide-react";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { apiRequest, mutateWithOfflineQueue } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { CROPS, pickL10n } from "@/lib/i18n";
@@ -120,6 +121,12 @@ export function FinanceSection() {
   }
 
   const maxCatVal = summary?.byCategory ? Math.max(1, ...Object.values(summary.byCategory)) : 1;
+  const pieEntries = summary?.byCategory
+    ? Object.entries(summary.byCategory)
+        .filter(([, v]) => v > 0)
+        .map(([name, value]) => ({ name, value: Math.round(value) }))
+    : [];
+  const FIN_COLORS = ["#A5F02F", "#19C765", "#38BDF8", "#F59E0B", "#FB7185", "#A78BFA"];
 
   return (
     <div className="space-y-5">
@@ -201,23 +208,43 @@ export function FinanceSection() {
         </form>
 
         <div className="card space-y-4">
-          <h3 className="font-bold text-[#0D2414] dark:text-white">Where Money Went</h3>
-          {summary && Object.keys(summary.byCategory || {}).length > 0 ? (
-            <div className="space-y-2 text-xs">
-              {Object.entries(summary.byCategory).map(([cat, val]) => (
-                <div key={cat} className="space-y-1">
-                  <div className="flex justify-between font-semibold">
-                    <span>{cat}</span>
-                    <span>₹{val.toLocaleString()}</span>
+          <h3 className="font-bold text-[#0D2414] dark:text-white">Where Money Went (Pie Share)</h3>
+          {pieEntries.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2 items-center">
+              <div className="h-44 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Tooltip
+                      contentStyle={{ backgroundColor: "#070E09", border: "1px solid #19C765", borderRadius: 8, fontSize: 12, color: "#fff" }}
+                      formatter={(val: unknown) => `₹${Number(val ?? 0).toLocaleString()}`}
+                    />
+                    <Pie data={pieEntries} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={38} outerRadius={66} paddingAngle={3} stroke="none">
+                      {pieEntries.map((_, idx) => (
+                        <Cell key={idx} fill={FIN_COLORS[idx % FIN_COLORS.length]} />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="space-y-2 text-xs">
+                {Object.entries(summary!.byCategory).map(([cat, val], idx) => (
+                  <div key={cat} className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: FIN_COLORS[idx % FIN_COLORS.length] }} />
+                        {cat}
+                      </span>
+                      <span>₹{val.toLocaleString()}</span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[#132619]">
+                      <div className="h-full rounded-full" style={{ width: `${(val / maxCatVal) * 100}%`, backgroundColor: FIN_COLORS[idx % FIN_COLORS.length] }} />
+                    </div>
                   </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-[#132619]">
-                    <div className="h-full rounded-full bg-[#19C765]" style={{ width: `${(val / maxCatVal) * 100}%` }} />
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           ) : (
-            <p className="text-xs text-[#789582]">Add your first bill or crop sale to see a breakdown.</p>
+            <p className="text-xs text-[#789582]">Add your first bill or crop sale to see a pie chart breakdown.</p>
           )}
         </div>
       </div>
