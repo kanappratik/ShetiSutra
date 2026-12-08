@@ -3,8 +3,6 @@
 import React from "react";
 import { motion } from "framer-motion";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -26,7 +24,6 @@ import {
 } from "recharts";
 import {
   Activity,
-  Droplets,
   Gauge,
   PieChart as PieIcon,
   Sprout,
@@ -49,11 +46,6 @@ export interface IrrigationDayPoint {
   date: string;
   liters: number;
 }
-
-const waterChartConfig = {
-  rain: { label: "Rain (mm)", color: "#19C765" },
-  waterK: { label: "Water (×1000 L)", color: "#A5F02F" },
-} satisfies ChartConfig;
 
 const financeChartConfig = {
   amount: { label: "Amount (₹)", color: "#19C765" },
@@ -93,8 +85,6 @@ const GROWTH_PROJECTION_DATA = [
 ];
 
 export function FarmCharts({
-  weatherDays,
-  irrigationSchedule,
   income,
   expense,
   profit,
@@ -113,7 +103,7 @@ export function FarmCharts({
   loading?: boolean;
   lang: Lang;
 }) {
-  if (loading && (!weatherDays || weatherDays.length === 0)) {
+  if (loading && income == null && expense == null && !byCategory) {
     return (
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -123,19 +113,6 @@ export function FarmCharts({
       </section>
     );
   }
-
-  const waterData =
-    irrigationSchedule && irrigationSchedule.length > 0
-      ? irrigationSchedule.map((d, idx) => ({
-          day: d.date.slice(5),
-          rain: Number((weatherDays?.[idx]?.rainMm ?? 0).toFixed(1)),
-          waterK: Number((d.liters / 1000).toFixed(1)),
-        }))
-      : (weatherDays || []).slice(0, 7).map((w, idx) => ({
-          day: w.date ? w.date.slice(5) : `D${idx + 1}`,
-          rain: Number((w.rainMm ?? 0).toFixed(1)),
-          waterK: 0,
-        }));
 
   const financeData = [
     { label: pickL10n({ en: "Income", hi: "आय", mr: "उत्पन्न" }, lang), amount: Math.round(income ?? 0), fill: "#19C765" },
@@ -166,13 +143,13 @@ export function FarmCharts({
       <Tabs defaultValue="all" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <Badge variant="secondary">Live Farm Visual Studio • 6 Interactive Charts</Badge>
+            <Badge variant="secondary">Live Farm Visual Studio • 5 Interactive Charts</Badge>
             <h2 className="mt-1.5 text-lg font-extrabold text-[#0D2414] dark:text-white">
               {pickL10n(
                 {
-                  en: "Telemetry, Pie Share, Soil Radar & Yield Insights",
-                  hi: "लाइव मौसम, खर्च पाई, मिट्टी रडार व उपज विश्लेषण",
-                  mr: "थेट हवामान, खर्च पाय, माती रडार व उत्पादन विश्लेषण",
+                  en: "Cost Pie Share, Soil Radar & Yield Insights",
+                  hi: "खर्च पाई, मिट्टी रडार व उपज विश्लेषण",
+                  mr: "खर्च पाय, माती रडार व उत्पादन विश्लेषण",
                 },
                 lang
               )}
@@ -181,10 +158,10 @@ export function FarmCharts({
 
           <TabsList>
             <TabsTrigger value="all">
-              {pickL10n({ en: "All 6 Charts", hi: "सभी 6 चार्ट", mr: "सर्व ६ चार्ट" }, lang)}
+              {pickL10n({ en: "All 5 Charts", hi: "सभी 5 चार्ट", mr: "सर्व ५ चार्ट" }, lang)}
             </TabsTrigger>
-            <TabsTrigger value="telemetry">
-              {pickL10n({ en: "Water & Finance", hi: "सिंचाई व वित्त", mr: "पाणी व हिशोब" }, lang)}
+            <TabsTrigger value="finance">
+              {pickL10n({ en: "Finance & Pie", hi: "वित्त व पाई", mr: "हिशोब व पाय" }, lang)}
             </TabsTrigger>
             <TabsTrigger value="agronomy">
               {pickL10n({ en: "Soil & Yield", hi: "मिट्टी व उपज", mr: "माती व उत्पादन" }, lang)}
@@ -192,76 +169,21 @@ export function FarmCharts({
           </TabsList>
         </div>
 
-        {(["all", "telemetry", "agronomy"] as const).map((tabKey) => {
-          const showTelemetry = tabKey === "all" || tabKey === "telemetry";
+        {(["all", "finance", "agronomy"] as const).map((tabKey) => {
+          const showFinance = tabKey === "all" || tabKey === "finance";
           const showAgronomy = tabKey === "all" || tabKey === "agronomy";
 
           return (
             <TabsContent key={tabKey} value={tabKey} className="space-y-4">
-              {showTelemetry && (
+              {showFinance && (
                 <div className="grid gap-4 lg:grid-cols-12">
-                  {/* Card 1: Area Chart */}
+                  {/* Card 1: Interactive Donut Pie Chart */}
                   <motion.div
                     initial={{ opacity: 0, y: 14 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.15 }}
                     transition={{ duration: 0.35 }}
-                    className="lg:col-span-5"
-                  >
-                    <Card className="relative h-full overflow-hidden border-[#c8ded0] bg-gradient-to-b from-white to-[#f6fbf7] shadow-md transition hover:border-[#19C765] dark:border-[#164028] dark:from-[#08120B] dark:to-[#040705]">
-                      <div className="h-1 w-full bg-gradient-to-r from-[#19C765] via-[#A5F02F] to-sky-400" />
-                      <CardHeader className="pb-2">
-                        <div className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#19C765]">
-                            <Droplets className="h-3.5 w-3.5" /> Rain &amp; Water
-                          </span>
-                          <Badge variant="secondary">7-Day Trend</Badge>
-                        </div>
-                        <CardTitle className="text-base">
-                          {pickL10n({ en: "Rain vs Irrigation Schedule", hi: "बारिश व सिंचाई ग्राफ", mr: "पाऊस व पाणी नियोजन" }, lang)}
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          {pickL10n({ en: "Rainfall (mm) vs auto water (×1,000 L)", hi: "लाइव बारिश बनाम सिंचाई पानी", mr: "पाऊस (मिमी) आणि ठिबक पाणी" }, lang)}
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        {waterData.length === 0 ? (
-                          <div className="flex h-52 items-center justify-center rounded-xl border border-dashed border-[#c8ded0] text-xs text-[#4b6352] dark:border-[#163621] dark:text-[#789582]">
-                            {pickL10n({ en: "Sign in to load live 7-day weather & water flow.", hi: "लाइव ग्राफ देखने के लिए लॉगिन करें।", mr: "थेट आलेख पाहण्यासाठी लॉगिन करा." }, lang)}
-                          </div>
-                        ) : (
-                          <ChartContainer config={waterChartConfig} className="h-52 w-full">
-                            <AreaChart data={waterData} margin={{ top: 8, right: 10, left: -16, bottom: 0 }}>
-                              <defs>
-                                <linearGradient id={`fillRain-${tabKey}`} x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="5%" stopColor="#19C765" stopOpacity={0.55} />
-                                  <stop offset="95%" stopColor="#19C765" stopOpacity={0.05} />
-                                </linearGradient>
-                                <linearGradient id={`fillWater-${tabKey}`} x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="5%" stopColor="#A5F02F" stopOpacity={0.5} />
-                                  <stop offset="95%" stopColor="#A5F02F" stopOpacity={0.05} />
-                                </linearGradient>
-                              </defs>
-                              <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                              <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} />
-                              <YAxis tickLine={false} axisLine={false} width={36} />
-                              <ChartTooltip content={<ChartTooltipContent />} />
-                              <Area type="monotone" dataKey="waterK" stroke="#A5F02F" strokeWidth={2.5} fill={`url(#fillWater-${tabKey})`} />
-                              <Area type="monotone" dataKey="rain" stroke="#19C765" strokeWidth={2.5} fill={`url(#fillRain-${tabKey})`} />
-                            </AreaChart>
-                          </ChartContainer>
-                        )}
-                      </CardContent>
-                    </Card>
-                  </motion.div>
-
-                  {/* Card 2: Interactive Donut Pie Chart */}
-                  <motion.div
-                    initial={{ opacity: 0, y: 14 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.15 }}
-                    transition={{ duration: 0.35, delay: 0.06 }}
-                    className="lg:col-span-4"
+                    className="lg:col-span-6"
                   >
                     <Card className="relative h-full overflow-hidden border-[#c8ded0] bg-gradient-to-b from-white to-[#f6fbf7] shadow-md transition hover:border-[#A5F02F] dark:border-[#164028] dark:from-[#08120B] dark:to-[#040705]">
                       <div className="h-1 w-full bg-gradient-to-r from-[#A5F02F] via-amber-400 to-[#19C765]" />
@@ -282,7 +204,7 @@ export function FarmCharts({
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="space-y-2">
-                        <div className="h-44 w-full">
+                        <div className="h-48 w-full">
                           <ResponsiveContainer width="100%" height="100%">
                             <PieChart>
                               <Tooltip
@@ -298,8 +220,8 @@ export function FarmCharts({
                                 nameKey="name"
                                 cx="50%"
                                 cy="50%"
-                                innerRadius={44}
-                                outerRadius={72}
+                                innerRadius={48}
+                                outerRadius={78}
                                 paddingAngle={3}
                                 stroke="none"
                               >
@@ -326,13 +248,13 @@ export function FarmCharts({
                     </Card>
                   </motion.div>
 
-                  {/* Card 3: Color-Coded Bar Chart */}
+                  {/* Card 2: Color-Coded Bar Chart */}
                   <motion.div
                     initial={{ opacity: 0, y: 14 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.15 }}
-                    transition={{ duration: 0.35, delay: 0.12 }}
-                    className="lg:col-span-3"
+                    transition={{ duration: 0.35, delay: 0.08 }}
+                    className="lg:col-span-6"
                   >
                     <Card className="relative h-full overflow-hidden border-[#c8ded0] bg-gradient-to-b from-white to-[#f6fbf7] shadow-md transition hover:border-sky-400 dark:border-[#164028] dark:from-[#08120B] dark:to-[#040705]">
                       <div className="h-1 w-full bg-gradient-to-r from-sky-400 via-[#19C765] to-[#A5F02F]" />
@@ -352,12 +274,12 @@ export function FarmCharts({
                       </CardHeader>
                       <CardContent>
                         <ChartContainer config={financeChartConfig} className="h-52 w-full">
-                          <BarChart data={financeData} margin={{ top: 8, right: 6, left: -8, bottom: 0 }}>
+                          <BarChart data={financeData} margin={{ top: 8, right: 8, left: -4, bottom: 0 }}>
                             <CartesianGrid vertical={false} strokeDasharray="3 3" />
                             <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
-                            <YAxis tickLine={false} axisLine={false} width={44} />
+                            <YAxis tickLine={false} axisLine={false} width={48} />
                             <ChartTooltip content={<ChartTooltipContent />} />
-                            <Bar dataKey="amount" radius={[8, 8, 0, 0]}>
+                            <Bar dataKey="amount" radius={[8, 8, 0, 0]} barSize={46}>
                               {financeData.map((d, i) => (
                                 <Cell key={i} fill={d.fill} />
                               ))}
@@ -372,7 +294,7 @@ export function FarmCharts({
 
               {showAgronomy && (
                 <div className="grid gap-4 lg:grid-cols-12">
-                  {/* Card 4: Soil NPK & Health Radar Chart */}
+                  {/* Card 3: Soil NPK & Health Radar Chart */}
                   <motion.div
                     initial={{ opacity: 0, y: 14 }}
                     whileInView={{ opacity: 1, y: 0 }}
@@ -412,7 +334,7 @@ export function FarmCharts({
                     </Card>
                   </motion.div>
 
-                  {/* Card 5: Composed Chart (Yield Growth + Cashflow Trajectory) */}
+                  {/* Card 4: Composed Chart (Yield Growth + Cashflow Trajectory) */}
                   <motion.div
                     initial={{ opacity: 0, y: 14 }}
                     whileInView={{ opacity: 1, y: 0 }}
@@ -438,10 +360,10 @@ export function FarmCharts({
                       </CardHeader>
                       <CardContent>
                         <ChartContainer config={yieldTrajectoryConfig} className="h-52 w-full">
-                          <ComposedChart data={GROWTH_PROJECTION_DATA} margin={{ top: 8, right: 10, left: -16, bottom: 0 }}>
+                          <ComposedChart data={GROWTH_PROJECTION_DATA} margin={{ top: 8, right: 10, left: -10, bottom: 0 }}>
                             <CartesianGrid vertical={false} strokeDasharray="3 3" />
                             <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
-                            <YAxis tickLine={false} axisLine={false} width={36} />
+                            <YAxis tickLine={false} axisLine={false} width={38} />
                             <ChartTooltip content={<ChartTooltipContent />} />
                             <Bar dataKey="yieldQtl" fill="#19C765" radius={[6, 6, 0, 0]} barSize={20} />
                             <Line type="monotone" dataKey="profitK" stroke="#A5F02F" strokeWidth={2.5} dot={{ r: 3.5, fill: "#A5F02F" }} />
@@ -451,7 +373,7 @@ export function FarmCharts({
                     </Card>
                   </motion.div>
 
-                  {/* Card 6: Radial Efficiency Gauges */}
+                  {/* Card 5: Radial Efficiency Gauges */}
                   <motion.div
                     initial={{ opacity: 0, y: 14 }}
                     whileInView={{ opacity: 1, y: 0 }}

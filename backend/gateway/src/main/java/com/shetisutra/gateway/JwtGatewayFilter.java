@@ -52,7 +52,8 @@ public class JwtGatewayFilter implements GlobalFilter {
     if (path.startsWith("/actuator/health") || path.equals("/api/health")) {
       return true;
     }
-    if (method == HttpMethod.GET && path.equals("/api/ai/learning/quiz")) {
+    if (method == HttpMethod.GET
+        && (path.equals("/api/ai/learning/quiz") || path.equals("/api/advisory/news/daily"))) {
       return true;
     }
     return method == HttpMethod.POST

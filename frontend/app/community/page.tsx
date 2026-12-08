@@ -2,10 +2,11 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Camera,
   CheckCircle2,
+  ChevronDown,
   Hash,
   Lock,
   MessageCircle,
@@ -161,6 +162,7 @@ export default function FarmerCommunityPage() {
 
   // Channels + Discord view mode
   const [channels, setChannels] = useState<CommunityChannel[]>(FALLBACK_CHANNELS);
+  const [channelsOpen, setChannelsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"channel" | "dm">("channel");
   const [channel, setChannel] = useState("ask-experts");
   const [posts, setPosts] = useState<CommunityPost[]>([]);
@@ -472,7 +474,7 @@ export default function FarmerCommunityPage() {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 pb-24 lg:pb-16">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -589,9 +591,9 @@ export default function FarmerCommunityPage() {
 
       {/* Discord Workspace Container */}
       <div className="grid overflow-hidden rounded-lg border border-[#c8ded0] bg-white shadow-xl lg:grid-cols-12 dark:border-[#164028] dark:bg-[#050805]">
-        {/* Left Server Rail: Channels + Direct Messages */}
+        {/* Left Server Rail: Channels (Down-Arrow Dropdown) + Direct Messages */}
         <aside className="flex flex-col border-b border-[#c8ded0] bg-[#f4f9f5] p-3 lg:col-span-3 lg:border-b-0 lg:border-r dark:border-[#164028] dark:bg-[#080F0A]">
-          <div className="mb-2 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
+          <div className="mb-2 flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
             <span># Communities ({channels.length})</span>
             {isSignedIn && (
               <button
@@ -605,45 +607,74 @@ export default function FarmerCommunityPage() {
             )}
           </div>
 
-          <div className="max-h-64 space-y-1 overflow-y-auto pr-0.5">
-            {channels.map((ch) => {
-              const selected = viewMode === "channel" && channel === ch.slug;
-              const canDelete = isAdmin || (!isAdmin && ch.createdByRole === "farmer" && ch.createdById === myId);
-              return (
-                <div key={ch.slug} className="group flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setViewMode("channel");
-                      setChannel(ch.slug);
-                    }}
-                    className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-2.5 py-2 text-left text-xs transition ${
-                      selected
-                        ? "bg-[#A5F02F] font-extrabold text-black"
-                        : "font-semibold text-[#36503e] hover:bg-[#e5f2e9] dark:text-[#A7B9AC] dark:hover:bg-[#0F1E14] dark:hover:text-white"
-                    }`}
-                  >
-                    <Hash className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                    <span className="truncate flex-1">{ch.name}</span>
-                    {ch.pinned && <Pin className="h-3 w-3 shrink-0 opacity-75" />}
-                    {ch.locked && <Lock className="h-3 w-3 shrink-0 opacity-75" />}
-                  </button>
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => removeChannel(ch)}
-                      className="hidden rounded p-1 text-rose-500 hover:bg-rose-500/15 group-hover:inline-flex"
-                      title="Delete community"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          {/* Clickable Active Community Bar with Down Arrow to show list of communities */}
+          <button
+            type="button"
+            onClick={() => setChannelsOpen((v) => !v)}
+            aria-expanded={channelsOpen}
+            className="flex w-full items-center justify-between gap-2 rounded-md border border-[#c8ded0] bg-white px-3 py-2 text-left text-xs font-extrabold text-[#0D2414] transition hover:border-[#19C765] dark:border-[#164028] dark:bg-[#050906] dark:text-white"
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Hash className="h-3.5 w-3.5 shrink-0 text-[#A5F02F]" />
+              <span className="truncate">{activeChannelObj.name}</span>
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-[#A5F02F] transition-transform duration-200 ${
+                channelsOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
 
-          <div className="mt-4 border-t border-[#c8ded0] pt-3 dark:border-[#164028]">
+          <AnimatePresence initial={false}>
+            {channelsOpen && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
+                className="mt-2 max-h-60 space-y-1 overflow-y-auto pr-0.5"
+              >
+                {channels.map((ch) => {
+                  const selected = viewMode === "channel" && channel === ch.slug;
+                  const canDelete = isAdmin || (!isAdmin && ch.createdByRole === "farmer" && ch.createdById === myId);
+                  return (
+                    <div key={ch.slug} className="group flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setViewMode("channel");
+                          setChannel(ch.slug);
+                          setChannelsOpen(false);
+                        }}
+                        className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-2.5 py-2 text-left text-xs transition ${
+                          selected
+                            ? "bg-[#A5F02F] font-extrabold text-black"
+                            : "font-semibold text-[#36503e] hover:bg-[#e5f2e9] dark:text-[#A7B9AC] dark:hover:bg-[#0F1E14] dark:hover:text-white"
+                        }`}
+                      >
+                        <Hash className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                        <span className="truncate flex-1">{ch.name}</span>
+                        {ch.pinned && <Pin className="h-3 w-3 shrink-0 opacity-75" />}
+                        {ch.locked && <Lock className="h-3 w-3 shrink-0 opacity-75" />}
+                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => removeChannel(ch)}
+                          className="hidden rounded p-1 text-rose-500 hover:bg-rose-500/15 group-hover:inline-flex"
+                          title="Delete community"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="mt-3 border-t border-[#c8ded0] pt-3 dark:border-[#164028]">
             <div className="mb-2 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
               <span>@ Direct Messages</span>
               <span className="rounded bg-[#143B25] px-1.5 py-0.5 text-[9px] text-[#A5F02F]">
@@ -658,7 +689,7 @@ export default function FarmerCommunityPage() {
               className="mb-2 w-full rounded-sm border border-[#c8ded0] bg-white px-2.5 py-1.5 text-[11px] text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
             />
 
-            <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+            <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5 lg:max-h-56">
               {!isSignedIn ? (
                 <div className="px-2 py-2 text-[11px] text-[#789582]">Sign in to chat 1-on-1 with farmers.</div>
               ) : filteredMembers.length === 0 ? (
@@ -701,7 +732,7 @@ export default function FarmerCommunityPage() {
         </aside>
 
         {/* Right Discord Live Chat Panel */}
-        <div className="flex h-[620px] flex-col lg:col-span-9">
+        <div className="flex h-[420px] flex-col sm:h-[490px] lg:col-span-9 lg:h-[520px]">
           {/* Active Room Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#c8ded0] bg-[#eef6f0] px-4 py-2.5 dark:border-[#164028] dark:bg-[#070E09]">
             <div className="flex items-center gap-2">
@@ -1035,9 +1066,9 @@ export default function FarmerCommunityPage() {
                   ? `Message @${activePeer.name} privately...`
                   : activeChannelObj.locked && !isAdmin
                     ? `#${activeChannelObj.name} is locked by Admin`
-                    : `Message #${activeChannelObj.name} (press Enter to send)...`
+                    : `Message #${activeChannelObj.name}...`
               }
-              className="h-9 flex-1 rounded-sm border border-[#c8ded0] bg-white px-3 text-xs text-[#0D2414] outline-none focus:border-[#19C765] disabled:opacity-50 dark:border-[#164028] dark:bg-black dark:text-white"
+              className="h-9 min-w-[150px] flex-1 rounded-sm border border-[#c8ded0] bg-white px-3 text-xs text-[#0D2414] outline-none focus:border-[#19C765] disabled:opacity-50 dark:border-[#164028] dark:bg-black dark:text-white"
             />
 
             {composerPhoto && (

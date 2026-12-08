@@ -27,6 +27,7 @@ public class SecurityConfig {
                 "/api/auth/otp/verify",
                 "/api/auth/forgot-password/request",
                 "/api/auth/forgot-password/reset").permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/advisory/news/daily").permitAll()
             .requestMatchers("/actuator/health", "/api/health").permitAll()
             .anyRequest().authenticated())
         .httpBasic(AbstractHttpConfigurer::disable)

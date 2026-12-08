@@ -425,13 +425,13 @@ export function KrishiChatbot() {
     <>
       {/* Floating Community Circle Logo + AI Chatbot Launcher Stack */}
       {!open && (
-        <div className="no-print fixed bottom-20 right-4 z-40 flex flex-col items-end gap-2.5 lg:bottom-6 lg:right-6">
+        <div className="no-print fixed bottom-[72px] right-3 z-40 flex flex-col items-end gap-2 sm:bottom-20 sm:right-4 lg:bottom-5 lg:right-6">
           <motion.button
             type="button"
-            whileHover={{ scale: 1.1 }}
+            whileHover={{ scale: 1.08 }}
             whileTap={{ scale: 0.94 }}
             onClick={toggleCommunityPage}
-            className={`group relative flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-xl transition-colors duration-200 ${
+            className={`group relative flex h-10 w-10 items-center justify-center rounded-full border-2 shadow-xl transition-colors duration-200 sm:h-12 sm:w-12 ${
               pathname === "/community"
                 ? "border-white bg-[#A5F02F] text-black shadow-[0_0_24px_rgba(165,240,47,0.55)]"
                 : "border-[#A5F02F] bg-[#07150D] text-[#A5F02F] shadow-[0_0_20px_rgba(25,199,101,0.3)] hover:bg-[#102919]"
@@ -443,9 +443,9 @@ export function KrishiChatbot() {
                 : pickL10n({ en: "Community & Direct Chat", hi: "किसान समुदाय व 1-on-1 चैट", mr: "शेतकरी समुदाय व थेट चॅट" }, chatLang)
             }
           >
-            <Users className="h-5 w-5" />
+            <Users className="h-4 w-4 sm:h-5 sm:w-5" />
             <span
-              className={`absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[#050805] ${
+              className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#050805] sm:h-3 sm:w-3 ${
                 pathname === "/community" ? "animate-ping bg-white" : "bg-[#19C765]"
               }`}
             />
@@ -461,11 +461,12 @@ export function KrishiChatbot() {
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.96 }}
             onClick={() => setOpen(true)}
-            className="inline-flex items-center gap-2 rounded-full border border-[#19C765] bg-[#A5F02F] px-4 py-2.5 text-xs font-extrabold text-[#000000] shadow-xl transition hover:bg-[#b7f655]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#19C765] bg-[#A5F02F] px-3 py-2 text-[11px] font-extrabold text-[#000000] shadow-xl transition hover:bg-[#b7f655] sm:gap-2 sm:px-4 sm:py-2.5 sm:text-xs"
             aria-label="Open Krishi Chatbot"
           >
-            <MessageCircle className="h-4 w-4" />
-            <span>{pickL10n({ en: "Ask AI Chatbot", hi: "कृषि चैटबॉट", mr: "कृषी चॅटबॉट" }, chatLang)}</span>
+            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            <span className="sm:hidden">{pickL10n({ en: "AI Chat", hi: "AI चैट", mr: "AI चॅट" }, chatLang)}</span>
+            <span className="hidden sm:inline">{pickL10n({ en: "Ask AI Chatbot", hi: "कृषि चैटबॉट", mr: "कृषी चॅटबॉट" }, chatLang)}</span>
           </motion.button>
         </div>
       )}

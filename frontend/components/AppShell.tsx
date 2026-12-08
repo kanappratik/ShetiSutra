@@ -409,7 +409,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <MoreToolsModal open={moreOpen} onClose={() => setMoreOpen(false)} lang={lang} />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 pb-44 lg:pb-28">
         <LocomotiveMotionProvider>{children}</LocomotiveMotionProvider>
       </main>
 

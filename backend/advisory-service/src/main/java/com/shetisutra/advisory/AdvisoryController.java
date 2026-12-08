@@ -229,6 +229,14 @@ public class AdvisoryController {
         req.crop(), req.sowingDate(), req.soil(), req.method(), req.plantingMethod(), req.rainMm());
   }
 
+  @GetMapping("/news/daily")
+  public Map<String, Object> dailyNews(
+      @RequestParam(required = false) String crop,
+      @RequestParam(required = false) String district,
+      @RequestParam(defaultValue = "en") String lang) {
+    return advisory.getDailyAgriNews(crop, district, lang);
+  }
+
   @GetMapping("/learning/progress")
   public Map<String, Object> learningProgress() {
     return advisory.getLearningProgress();
