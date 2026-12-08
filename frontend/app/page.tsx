@@ -327,17 +327,6 @@ export default function DashboardPage() {
               )}
             </h1>
 
-            <p className="max-w-xl text-xs leading-relaxed text-[#C4D6CA] sm:text-sm">
-              {pickL10n(
-                {
-                  en: "All-in-one Marathi, Hindi & English agritech command center: AI leaf doctor, location weather, AI mandi prices, automated alerts, and profile-saved scheme forms.",
-                  hi: "मराठी, हिंदी व अंग्रेज़ी में आपका संपूर्ण कृषि साथी: AI रोग जाँच, शहर का मौसम, AI मंडी भाव, स्वचालित अलर्ट व सरकारी योजना ऑटो-फ़िल।",
-                  mr: "मराठी, हिंदी व इंग्रजीत संपूर्ण शेती व्यासपीठ: AI पीक तपासणी, ठिकाणाचे हवामान, AI बाजारभाव, स्वयंचलित अलर्ट व सरकारी योजना ऑटो-फिल.",
-                },
-                lang
-              )}
-            </p>
-
             {farmer && (
               <div className="flex flex-wrap items-center gap-2 text-xs text-white">
                 <span className="rounded-sm border border-white/15 bg-[#070B08] px-3 py-1 font-bold">{farmer.name}</span>

@@ -521,7 +521,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <DropdownMenuContent align="end">
                   <DropdownMenuLabel className="flex flex-col gap-0.5">
                     <span className="text-xs font-extrabold text-[#0D2414] dark:text-white">{adminSession.name}</span>
-                    <span className="text-[10px] font-semibold text-[#19C765]">Admin Account</span>
+                    <span className="text-[10px] font-semibold text-[#19C765]">
+                      {pickL10n({ en: "Admin Account", hi: "एडमिन खाता", mr: "अॅडमिन खाते" }, lang)}
+                    </span>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => router.push("/profile")}>
@@ -557,7 +559,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <DropdownMenuContent align="end">
                   <DropdownMenuLabel className="flex flex-col gap-0.5">
                     <span className="text-xs font-extrabold text-[#0D2414] dark:text-white">{farmer.name}</span>
-                    <span className="text-[10px] font-semibold text-[#789582]">{farmer.district || "ShetiSutra Farmer"}</span>
+                    <span className="text-[10px] font-semibold text-[#789582]">
+                      {farmer.district || pickL10n({ en: "ShetiSutra Farmer", hi: "शेतीसूत्र किसान", mr: "शेतीसूत्र शेतकरी" }, lang)}
+                    </span>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => router.push("/profile")}>
@@ -591,9 +595,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <MoreToolsModal open={moreOpen} onClose={() => setMoreOpen(false)} lang={lang} />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 pb-44 lg:pb-28">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 pb-8">
         <LocomotiveMotionProvider>{children}</LocomotiveMotionProvider>
       </main>
+
+      {/* Site Trademark Footer */}
+      <footer className="mt-auto border-t border-[#c8ded0] bg-white/85 pb-28 pt-5 text-xs text-[#36503e] lg:pb-12 dark:border-[#164028] dark:bg-[#030604] dark:text-[#98B4A0]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 sm:flex-row">
+          <div className="flex items-center gap-2">
+            <span className="flex h-6 w-6 items-center justify-center rounded-sm bg-[#A5F02F] text-[#050805]">
+              <Sprout className="h-3.5 w-3.5" />
+            </span>
+            <span className="font-extrabold tracking-tight text-[#0D2414] dark:text-white">
+              {pickL10n(UI_TEXT.appName, lang)}™
+            </span>
+            <span className="text-[#789582]">×</span>
+            <span className="rounded-sm border border-[#19C765]/40 bg-[#eef6f0] px-2 py-0.5 font-extrabold tracking-tight text-[#15803d] dark:bg-[#08170D] dark:text-[#A5F02F]">
+              kanappratik™
+            </span>
+          </div>
+
+          <div className="text-center text-[11px] sm:text-right">
+            <span className="font-semibold text-[#0D2414] dark:text-[#C4D6CA]">
+              © {new Date().getFullYear()} ShetiSutra™ &amp; kanappratik™.
+            </span>{" "}
+            <span>
+              {pickL10n(
+                {
+                  en: "All rights reserved.",
+                  hi: "सर्वाधिकार सुरक्षित।",
+                  mr: "सर्व हक्क राखीव.",
+                },
+                lang
+              )}
+            </span>
+          </div>
+        </div>
+      </footer>
 
       {/* Mobile Bottom Navigation */}
       <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-[#c8ded0] bg-white lg:hidden dark:border-[#164028] dark:bg-[#000000]">
