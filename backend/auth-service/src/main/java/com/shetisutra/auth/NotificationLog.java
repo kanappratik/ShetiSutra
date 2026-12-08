@@ -42,6 +42,9 @@ public class NotificationLog {
   @Column(length = 240)
   private String providerInfo;
 
+  @Column(length = 120)
+  private String dedupKey;
+
   @Column(nullable = false)
   private Instant createdAt = Instant.now();
 
@@ -67,6 +70,10 @@ public class NotificationLog {
   public String getProviderInfo() { return providerInfo; }
   public void setProviderInfo(String providerInfo) {
     this.providerInfo = providerInfo != null && providerInfo.length() > 235 ? providerInfo.substring(0, 232) + "..." : providerInfo;
+  }
+  public String getDedupKey() { return dedupKey; }
+  public void setDedupKey(String dedupKey) {
+    this.dedupKey = dedupKey != null && dedupKey.length() > 118 ? dedupKey.substring(0, 118) : dedupKey;
   }
   public Instant getCreatedAt() { return createdAt; }
   public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

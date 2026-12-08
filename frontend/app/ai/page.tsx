@@ -24,6 +24,7 @@ import { validatePlantFarmImage } from "@/lib/imageGuard";
 import { CROPS, L10n, pickL10n } from "@/lib/i18n";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { speakText } from "@/components/VoiceAssistant";
+import { FieldNdviMap } from "@/components/FieldNdviMap";
 
 interface AiRecommendation {
   id: number;
@@ -620,6 +621,15 @@ export default function AiStudioPage() {
         </div>
       )}
       {tab === "satellite" && brief && (
+        <div className="space-y-4">
+          <FieldNdviMap
+            crop={brief.crop}
+            avgNdvi={brief.satellite.measuredDroneNdvi ?? (brief.satellite.cropStressStatus === "Low" ? 0.72 : 0.56)}
+            canopyPct={brief.satellite.cropStressStatus === "Low" ? 78 : 62}
+            stressedPct={brief.predictions.riskPredictions.diseaseRiskPct > 50 ? 22 : 12}
+            sourceLabel={`${brief.satellite.satelliteSource} • ${brief.satellite.telemetrySource}`}
+          />
+
         <div className="grid gap-4 lg:grid-cols-12">
           <div className="card space-y-3 lg:col-span-6">
             <h2 className="text-base font-extrabold text-[#0D2414] dark:text-white">
@@ -688,6 +698,7 @@ export default function AiStudioPage() {
               </BarChart>
             </ChartContainer>
           </div>
+        </div>
         </div>
       )}
 

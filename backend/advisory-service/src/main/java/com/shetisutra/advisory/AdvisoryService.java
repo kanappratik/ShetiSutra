@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdvisoryService {
@@ -27,6 +28,8 @@ public class AdvisoryService {
   private final FarmTaskRepository tasks;
   private final SoilTestRepository soilTests;
   private final LearningProgressRepository learningProgress;
+  private final CommunityPostRepository communityPosts;
+  private final CommunityReplyRepository communityReplies;
   private final StringRedisTemplate redis;
   private final ObjectMapper mapper;
 
@@ -35,12 +38,16 @@ public class AdvisoryService {
       FarmTaskRepository tasks,
       SoilTestRepository soilTests,
       LearningProgressRepository learningProgress,
+      CommunityPostRepository communityPosts,
+      CommunityReplyRepository communityReplies,
       StringRedisTemplate redis,
       ObjectMapper mapper) {
     this.plans = plans;
     this.tasks = tasks;
     this.soilTests = soilTests;
     this.learningProgress = learningProgress;
+    this.communityPosts = communityPosts;
+    this.communityReplies = communityReplies;
     this.redis = redis;
     this.mapper = mapper;
   }
@@ -250,7 +257,8 @@ public class AdvisoryService {
   }
 
   public Map<String, Object> saveSoilTest(
-      String crop, Double ph, Double ec, Double oc, Double n, Double p, Double k) {
+      String crop, Double ph, Double ec, Double oc, Double n, Double p, Double k,
+      String labName, String sampleCode, String fileName, String previewDataUrl, Boolean verifiedByFarmer) {
     Map<String, Object> eval = CropIntelligence.evaluateSoil(ph, ec, oc, n, p, k, crop);
     L10n rec = (L10n) eval.get("recommendation");
     SoilTestRecord recRow = new SoilTestRecord();
@@ -262,32 +270,356 @@ public class AdvisoryService {
     recRow.setNitrogen(n);
     recRow.setPhosphorus(p);
     recRow.setPotassium(k);
+    recRow.setLabName(blankOrNull(labName, 115));
+    recRow.setSampleCode(blankOrNull(sampleCode, 75));
+    recRow.setFileName(blankOrNull(fileName, 155));
+    if (previewDataUrl != null && previewDataUrl.startsWith("data:image/") && previewDataUrl.length() <= 450_000) {
+      recRow.setPreviewDataUrl(previewDataUrl);
+    }
+    boolean isVerified = Boolean.TRUE.equals(verifiedByFarmer);
+    recRow.setVerifiedByFarmer(isVerified);
     recRow.setRecommendationEn(rec.en());
     recRow.setRecommendationHi(rec.hi());
     recRow.setRecommendationMr(rec.mr());
     SoilTestRecord saved = soilTests.save(recRow);
-    eval.put("id", saved.getId());
-    eval.put("testedAt", saved.getTestedAt().toString());
-    return eval;
+    return soilTestView(saved, eval);
+  }
+
+  public Map<String, Object> verifySoilTest(
+      long id, String crop, Double ph, Double ec, Double oc, Double n, Double p, Double k,
+      String labName, String sampleCode) {
+    SoilTestRecord row = soilTests.findByIdAndFarmerId(id, CurrentUser.id())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Soil test report not found"));
+    if (crop != null && !crop.isBlank()) row.setCrop(crop.trim().toLowerCase());
+    if (ph != null) row.setPh(ph);
+    if (ec != null) row.setEc(ec);
+    if (oc != null) row.setOrganicCarbon(oc);
+    if (n != null) row.setNitrogen(n);
+    if (p != null) row.setPhosphorus(p);
+    if (k != null) row.setPotassium(k);
+    if (labName != null) row.setLabName(blankOrNull(labName, 115));
+    if (sampleCode != null) row.setSampleCode(blankOrNull(sampleCode, 75));
+    row.setVerifiedByFarmer(true);
+
+    Map<String, Object> eval = CropIntelligence.evaluateSoil(
+        row.getPh(), row.getEc(), row.getOrganicCarbon(),
+        row.getNitrogen(), row.getPhosphorus(), row.getPotassium(), row.getCrop());
+    L10n rec = (L10n) eval.get("recommendation");
+    row.setRecommendationEn(rec.en());
+    row.setRecommendationHi(rec.hi());
+    row.setRecommendationMr(rec.mr());
+    SoilTestRecord saved = soilTests.save(row);
+    return soilTestView(saved, eval);
+  }
+
+  public Map<String, Object> deleteSoilTest(long id) {
+    SoilTestRecord row = soilTests.findByIdAndFarmerId(id, CurrentUser.id())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Soil test report not found"));
+    soilTests.delete(row);
+    return Map.of("deleted", true, "id", id);
   }
 
   public List<Map<String, Object>> soilHistory() {
-    return soilTests.findTop10ByFarmerIdOrderByTestedAtDesc(CurrentUser.id()).stream()
-        .map(row -> {
-          Map<String, Object> m = new LinkedHashMap<>();
-          m.put("id", row.getId());
-          m.put("crop", row.getCrop());
-          m.put("ph", row.getPh());
-          m.put("ec", row.getEc());
-          m.put("organicCarbon", row.getOrganicCarbon());
-          m.put("nitrogen", row.getNitrogen());
-          m.put("phosphorus", row.getPhosphorus());
-          m.put("potassium", row.getPotassium());
-          m.put("recommendation", L10n.of(row.getRecommendationEn(), row.getRecommendationHi(), row.getRecommendationMr()));
-          m.put("testedAt", row.getTestedAt().toString());
-          return m;
+    return soilTests.findTop25ByFarmerIdOrderByTestedAtDesc(CurrentUser.id()).stream()
+        .map(row -> soilTestView(row, CropIntelligence.evaluateSoil(
+            row.getPh(), row.getEc(), row.getOrganicCarbon(),
+            row.getNitrogen(), row.getPhosphorus(), row.getPotassium(), row.getCrop())))
+        .toList();
+  }
+
+  public Map<String, Object> compareSoilTests(Long baseId, Long latestId) {
+    List<SoilTestRecord> history = soilTests.findTop25ByFarmerIdOrderByTestedAtDesc(CurrentUser.id());
+    if (history.size() < 2) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Save at least two soil test reports in your locker to compare results.");
+    }
+    SoilTestRecord newer = latestId != null
+        ? soilTests.findByIdAndFarmerId(latestId, CurrentUser.id()).orElse(history.get(0))
+        : history.get(0);
+    SoilTestRecord older = baseId != null
+        ? soilTests.findByIdAndFarmerId(baseId, CurrentUser.id()).orElse(history.get(1))
+        : (history.get(1).getId().equals(newer.getId()) ? history.get(0) : history.get(1));
+
+    Map<String, Object> deltas = new LinkedHashMap<>();
+    deltas.put("phDelta", deltaRound(newer.getPh(), older.getPh()));
+    deltas.put("ecDelta", deltaRound(newer.getEc(), older.getEc()));
+    deltas.put("ocDelta", deltaRound(newer.getOrganicCarbon(), older.getOrganicCarbon()));
+    deltas.put("nDelta", deltaRound(newer.getNitrogen(), older.getNitrogen()));
+    deltas.put("pDelta", deltaRound(newer.getPhosphorus(), older.getPhosphorus()));
+    deltas.put("kDelta", deltaRound(newer.getPotassium(), older.getPotassium()));
+
+    List<String> summaryPoints = new ArrayList<>();
+    if (newer.getOrganicCarbon() != null && older.getOrganicCarbon() != null) {
+      double ocD = newer.getOrganicCarbon() - older.getOrganicCarbon();
+      if (ocD >= 0.05) summaryPoints.add("Organic Carbon improved (+ " + round2(ocD) + "%). Keep compost/green manuring.");
+      else if (ocD <= -0.05) summaryPoints.add("Organic Carbon dropped (" + round2(ocD) + "%). Add 3 t/acre FYM/vermicompost.");
+    }
+    if (newer.getNitrogen() != null && older.getNitrogen() != null && newer.getNitrogen() < older.getNitrogen() - 15) {
+      summaryPoints.add("Nitrogen depleted by " + round2(older.getNitrogen() - newer.getNitrogen()) + " kg/ha — rotate with Soybean/Moong or split Urea.");
+    }
+    if (newer.getPh() != null && (newer.getPh() > 8.1 || newer.getPh() < 5.6)) {
+      summaryPoints.add("pH (" + newer.getPh() + ") needs soil amendment (Gypsum for alkaline >8.1, Agri Lime for acidic <5.6).");
+    }
+    if (summaryPoints.isEmpty()) {
+      summaryPoints.add("Soil nutrient balance is steady across both lab tests. Maintain Soil Health Card split doses.");
+    }
+
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("baseline", soilTestView(older, null));
+    out.put("latest", soilTestView(newer, null));
+    out.put("deltas", deltas);
+    out.put("insights", summaryPoints);
+    return out;
+  }
+
+  private static Map<String, Object> soilTestView(SoilTestRecord row, Map<String, Object> eval) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("id", row.getId());
+    m.put("crop", row.getCrop());
+    m.put("ph", row.getPh());
+    m.put("ec", row.getEc());
+    m.put("organicCarbon", row.getOrganicCarbon());
+    m.put("nitrogen", row.getNitrogen());
+    m.put("phosphorus", row.getPhosphorus());
+    m.put("potassium", row.getPotassium());
+    m.put("labName", row.getLabName());
+    m.put("sampleCode", row.getSampleCode());
+    m.put("fileName", row.getFileName());
+    m.put("previewDataUrl", row.getPreviewDataUrl());
+    m.put("verifiedByFarmer", Boolean.TRUE.equals(row.getVerifiedByFarmer()));
+    m.put("recommendation", L10n.of(row.getRecommendationEn(), row.getRecommendationHi(), row.getRecommendationMr()));
+    if (eval != null && eval.containsKey("statuses")) {
+      m.put("statuses", eval.get("statuses"));
+    }
+    m.put("testedAt", row.getTestedAt().toString());
+    return m;
+  }
+
+  private static Double deltaRound(Double a, Double b) {
+    if (a == null || b == null) return null;
+    return round2(a - b);
+  }
+
+  private static double round2(double v) {
+    return Math.round(v * 100.0) / 100.0;
+  }
+
+  private static String blankOrNull(String v, int maxLen) {
+    if (v == null || v.isBlank()) return null;
+    String s = v.trim();
+    return s.length() > maxLen ? s.substring(0, maxLen) : s;
+  }
+
+  // ---- Farmer Community & Expert Connect (Discord-style Channels) ----
+
+  public List<Map<String, Object>> listCommunityPosts(String channel, String district, String query) {
+    seedInitialCommunityIfEmpty();
+    List<CommunityPost> raw = (channel != null && !channel.isBlank() && !"all".equalsIgnoreCase(channel))
+        ? communityPosts.findTop50ByChannelOrderByCreatedAtDesc(channel.trim().toLowerCase())
+        : communityPosts.findTop50ByOrderByCreatedAtDesc();
+
+    String distFilter = district == null ? "" : district.trim().toLowerCase();
+    String qFilter = query == null ? "" : query.trim().toLowerCase();
+
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (CommunityPost p : raw) {
+      if (!distFilter.isEmpty() && (p.getDistrict() == null || !p.getDistrict().toLowerCase().contains(distFilter))) {
+        continue;
+      }
+      if (!qFilter.isEmpty()) {
+        String hay = (p.getTitle() + " " + p.getContent() + " " + (p.getCrop() == null ? "" : p.getCrop())).toLowerCase();
+        if (!hay.contains(qFilter)) continue;
+      }
+      out.add(communityPostView(p));
+    }
+    return out;
+  }
+
+  public Map<String, Object> createCommunityPost(AdvisoryController.CommunityPostRequest req) {
+    long uid = CurrentUser.id();
+    if (req.title() == null || req.title().isBlank() || req.content() == null || req.content().isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Post title and description are required.");
+    }
+    String channel = blankOrNull(req.channel(), 45);
+    if (channel == null) channel = "general-farming";
+    channel = channel.toLowerCase();
+
+    String jwtName = CurrentUser.claims().get("name") != null ? CurrentUser.claims().get("name").toString() : "Farmer";
+    String authorName = blankOrNull(req.authorName(), 95);
+    if (authorName == null) authorName = jwtName;
+
+    CommunityPost post = new CommunityPost();
+    post.setChannel(channel);
+    post.setFarmerId(uid);
+    post.setAuthorName(authorName);
+    post.setAuthorRole(CurrentUser.isAdmin() ? "expert" : "farmer");
+    post.setDistrict(blankOrNull(req.district(), 75));
+    post.setCrop(blankOrNull(req.crop(), 45));
+    post.setTitle(req.title().trim().length() > 175 ? req.title().trim().substring(0, 175) : req.title().trim());
+    post.setContent(req.content().trim().length() > 2450 ? req.content().trim().substring(0, 2450) : req.content().trim());
+    if (req.imageDataUrl() != null && req.imageDataUrl().startsWith("data:image/") && req.imageDataUrl().length() <= 450_000) {
+      post.setImageDataUrl(req.imageDataUrl());
+    }
+    CommunityPost saved = communityPosts.save(post);
+
+    // Auto-reply with immediate Agronomy Expert guidance in Q&A / Crop Problem channels
+    if ("ask-experts".equals(channel) || "crop-problems".equals(channel)) {
+      String cropKey = saved.getCrop() != null ? saved.getCrop().toLowerCase() : "onion";
+      Map<String, Object> adv = AdvisoryCatalog.advise(cropKey, "general", "vegetative");
+      L10n treat = (L10n) adv.get("treatment");
+      L10n irr = (L10n) adv.get("irrigation");
+      CommunityReply autoExpert = new CommunityReply();
+      autoExpert.setPostId(saved.getId());
+      autoExpert.setAuthorId(0L);
+      autoExpert.setAuthorName("Dr. ShetiSutra KVK Desk (Agronomist)");
+      autoExpert.setAuthorRole("expert");
+      autoExpert.setExpertVerified(true);
+      autoExpert.setContent(
+          "Preliminary Agronomy Response for " + cropKey.toUpperCase() + ": "
+              + (treat != null ? treat.en() + " " : "")
+              + (irr != null ? "Watering note: " + irr.en() : "")
+              + " Regional KVK specialists & peer farmers can add further replies below.");
+      communityReplies.save(autoExpert);
+    }
+
+    return communityPostView(saved);
+  }
+
+  public Map<String, Object> addCommunityReply(long postId, AdvisoryController.CommunityReplyRequest req) {
+    CommunityPost post = communityPosts.findById(postId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Discussion thread not found"));
+    if (req.content() == null || req.content().isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Reply text is required");
+    }
+    String jwtName = CurrentUser.claims().get("name") != null ? CurrentUser.claims().get("name").toString() : "Farmer";
+    String authorName = blankOrNull(req.authorName(), 95);
+    if (authorName == null) authorName = jwtName;
+    boolean isExpert = CurrentUser.isAdmin() || Boolean.TRUE.equals(req.asExpert());
+
+    CommunityReply reply = new CommunityReply();
+    reply.setPostId(post.getId());
+    reply.setAuthorId(CurrentUser.id());
+    reply.setAuthorName(authorName);
+    reply.setAuthorRole(isExpert ? "expert" : "farmer");
+    reply.setExpertVerified(isExpert);
+    reply.setContent(req.content().trim().length() > 2450 ? req.content().trim().substring(0, 2450) : req.content().trim());
+    communityReplies.save(reply);
+    return communityPostView(post);
+  }
+
+  public Map<String, Object> upvoteCommunityPost(long postId) {
+    CurrentUser.id();
+    CommunityPost post = communityPosts.findById(postId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Post not found"));
+    post.setUpvotes(post.getUpvotes() + 1);
+    return communityPostView(communityPosts.save(post));
+  }
+
+  public Map<String, Object> resolveCommunityPost(long postId) {
+    long uid = CurrentUser.id();
+    CommunityPost post = communityPosts.findById(postId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Post not found"));
+    if (!post.getFarmerId().equals(uid) && !CurrentUser.isAdmin()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only author or expert/admin can mark resolved");
+    }
+    post.setResolved(!post.isResolved());
+    return communityPostView(communityPosts.save(post));
+  }
+
+  @Transactional
+  public Map<String, Object> deleteCommunityPost(long postId) {
+    long uid = CurrentUser.id();
+    CommunityPost post = communityPosts.findById(postId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Post not found"));
+    if (!post.getFarmerId().equals(uid) && !CurrentUser.isAdmin()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only author or admin can delete this post");
+    }
+    communityReplies.deleteByPostId(postId);
+    communityPosts.delete(post);
+    return Map.of("deleted", true, "id", postId);
+  }
+
+  private Map<String, Object> communityPostView(CommunityPost p) {
+    List<Map<String, Object>> replyList = communityReplies.findByPostIdOrderByCreatedAtAsc(p.getId()).stream()
+        .map(r -> {
+          Map<String, Object> rm = new LinkedHashMap<>();
+          rm.put("id", r.getId());
+          rm.put("postId", r.getPostId());
+          rm.put("authorId", r.getAuthorId());
+          rm.put("authorName", r.getAuthorName());
+          rm.put("authorRole", r.getAuthorRole());
+          rm.put("expertVerified", r.isExpertVerified());
+          rm.put("content", r.getContent());
+          rm.put("createdAt", r.getCreatedAt().toString());
+          return rm;
         })
         .toList();
+
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("id", p.getId());
+    m.put("channel", p.getChannel());
+    m.put("farmerId", p.getFarmerId());
+    m.put("authorName", p.getAuthorName());
+    m.put("authorRole", p.getAuthorRole());
+    m.put("district", p.getDistrict());
+    m.put("crop", p.getCrop());
+    m.put("title", p.getTitle());
+    m.put("content", p.getContent());
+    m.put("imageDataUrl", p.getImageDataUrl());
+    m.put("upvotes", p.getUpvotes());
+    m.put("resolved", p.isResolved());
+    m.put("replyCount", replyList.size());
+    m.put("replies", replyList);
+    m.put("createdAt", p.getCreatedAt().toString());
+    return m;
+  }
+
+  private void seedInitialCommunityIfEmpty() {
+    if (communityPosts.count() > 0) return;
+
+    CommunityPost p1 = new CommunityPost();
+    p1.setChannel("ask-experts");
+    p1.setFarmerId(0L);
+    p1.setAuthorName("Rameshwar Patil");
+    p1.setAuthorRole("farmer");
+    p1.setDistrict("Nashik");
+    p1.setCrop("onion");
+    p1.setTitle("White tip necrosis on 45-day Rabi Onion after fog — which spray?");
+    p1.setContent("Lower leaves show yellowing tips with concentric purple lesions after 2 days of morning dew near Lasalgaon.");
+    p1.setUpvotes(14);
+    p1 = communityPosts.save(p1);
+
+    CommunityReply r1 = new CommunityReply();
+    r1.setPostId(p1.getId());
+    r1.setAuthorId(0L);
+    r1.setAuthorName("Dr. Deshmukh (KVK Plant Pathology)");
+    r1.setAuthorRole("expert");
+    r1.setExpertVerified(true);
+    r1.setContent("This looks like early Purple Blotch (Alternaria porri) + Thrips injury. Spray Mancozeb 2.5g/L + Fipronil 1.5ml/L with sticking agent in evening hours. Avoid flood irrigation for 4 days.");
+    communityReplies.save(r1);
+
+    CommunityPost p2 = new CommunityPost();
+    p2.setChannel("general-farming");
+    p2.setFarmerId(0L);
+    p2.setAuthorName("Sandeep Pawar");
+    p2.setAuthorRole("farmer");
+    p2.setDistrict("Sangli");
+    p2.setCrop("sugarcane");
+    p2.setTitle("Trash mulching + Subsurface Drip saved 42% pump hours in Sangli");
+    p2.setContent("Replaced flood watering with 5ft paired-row drip and sugarcane trash mulch. Weed cost dropped ₹5,500/acre and Brix readings rose by 1.4 points.");
+    p2.setUpvotes(23);
+    communityPosts.save(p2);
+
+    CommunityPost p3 = new CommunityPost();
+    p3.setChannel("local-district");
+    p3.setFarmerId(0L);
+    p3.setAuthorName("Kavita Shinde");
+    p3.setAuthorRole("farmer");
+    p3.setDistrict("Pune");
+    p3.setCrop("tomato");
+    p3.setTitle("Unseasonal hail advisory near Baramati — check PMFBY 72-hr intimation");
+    p3.setContent("Any farmer facing wind or hail lodging today remember to upload photos cleanly in the Crop Insurance Assistant within 72 hours for survey allocation.");
+    p3.setUpvotes(19);
+    communityPosts.save(p3);
   }
 
   public Map<String, Object> askAssistant(

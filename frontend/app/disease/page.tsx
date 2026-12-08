@@ -13,12 +13,17 @@ import {
   Share2,
   Video,
   VideoOff,
+  Wrench,
+  BookOpen,
+  Users,
+  ScanLine,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { validatePlantFarmImage } from "@/lib/imageGuard";
 import { useAuth } from "@/lib/auth-context";
 import { CROPS, L10n, pickL10n } from "@/lib/i18n";
 import { speakText } from "@/components/VoiceAssistant";
+import { FieldNdviMap } from "@/components/FieldNdviMap";
 
 interface DiseaseAnalysis {
   id?: number;
@@ -61,12 +66,14 @@ interface DroneResult {
 export default function DiseasePage() {
   const { farmer, token, lang } = useAuth();
   const [scanMode, setScanMode] = useState<"leaf" | "drone">("leaf");
+  const [hudTab, setHudTab] = useState<"diagnose" | "analysis">("diagnose");
   const [crop, setCrop] = useState(farmer?.primaryCrop || "onion");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string>("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [taskCreatedMsg, setTaskCreatedMsg] = useState("");
   const [result, setResult] = useState<DiseaseAnalysis | null>(null);
   const [droneResult, setDroneResult] = useState<DroneResult | null>(null);
   const [history, setHistory] = useState<DiseaseAnalysis[]>([]);
@@ -204,6 +211,25 @@ export default function DiseasePage() {
     a.click();
   };
 
+  const createTreatmentTask = async (r: DiseaseAnalysis) => {
+    setTaskCreatedMsg("");
+    try {
+      await apiRequest("/api/advisory/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          crop: r.crop,
+          category: "protection",
+          title: `Treat ${pickL10n(r.diagnosis, "en")} (${r.crop})`,
+          detail: pickL10n(r.treatment, "en"),
+          dueDate: new Date().toISOString().slice(0, 10),
+        }),
+      });
+      setTaskCreatedMsg("Treatment reminder saved to Today's Tasks ✓");
+    } catch {
+      setTaskCreatedMsg("Could not add treatment task.");
+    }
+  };
+
   const shareReport = async (r: DiseaseAnalysis) => {
     const text = `${r.crop.toUpperCase()} - ${pickL10n(r.diagnosis, lang)} (${Math.round(
       r.confidence * 100
@@ -315,11 +341,24 @@ export default function DiseasePage() {
           </label>
 
           {preview && (
-            <img
-              src={preview}
-              alt="Selected crop sample"
-              className="max-h-56 w-full rounded-2xl border border-emerald-900/10 object-cover"
-            />
+            <div className="relative overflow-hidden rounded-2xl border border-[#19C765]/50 bg-black">
+              <img
+                src={preview}
+                alt="Selected crop sample"
+                className="max-h-60 w-full object-cover opacity-90"
+              />
+              {/* Precision Leaf Scanner HUD Overlay */}
+              <div className="pointer-events-none absolute inset-4 rounded-lg border-2 border-sky-400/80 shadow-[inset_0_0_24px_rgba(56,189,248,0.25)]">
+                <div className="absolute -left-0.5 -top-0.5 h-4 w-4 border-l-2 border-t-2 border-[#A5F02F]" />
+                <div className="absolute -right-0.5 -top-0.5 h-4 w-4 border-r-2 border-t-2 border-[#A5F02F]" />
+                <div className="absolute -bottom-0.5 -left-0.5 h-4 w-4 border-b-2 border-l-2 border-[#A5F02F]" />
+                <div className="absolute -bottom-0.5 -right-0.5 h-4 w-4 border-b-2 border-r-2 border-[#A5F02F]" />
+                <div className="flex items-center justify-between bg-black/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                  <span className="flex items-center gap-1"><ScanLine className="h-3 w-3 text-[#A5F02F]" /> {loading ? "SCANNING LEAF..." : result ? "SCAN COMPLETE" : "READY TO SCAN"}</span>
+                  {result && <span className="text-[#A5F02F]">{Math.round(result.confidence * 100)}% CONFIDENCE</span>}
+                </div>
+              </div>
+            </div>
           )}
 
           {scanMode === "leaf" && (
@@ -347,16 +386,34 @@ export default function DiseasePage() {
 
         <div className="space-y-4">
           {result && (
-            <div className="card space-y-4">
+            <div className="card space-y-4 border-[#19C765]/40">
+              {/* Diagnose | Analysis Switcher */}
+              <div className="grid grid-cols-2 gap-1 rounded-md border border-[#c8ded0] bg-[#eef6f0] p-1 dark:border-[#164028] dark:bg-[#050805]">
+                <button
+                  type="button"
+                  onClick={() => setHudTab("diagnose")}
+                  className={`rounded-sm py-1.5 text-xs font-bold ${hudTab === "diagnose" ? "bg-[#A5F02F] text-black" : "text-[#36503e] dark:text-[#C4D6CA]"}`}
+                >
+                  Diagnose
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHudTab("analysis")}
+                  className={`rounded-sm py-1.5 text-xs font-bold ${hudTab === "analysis" ? "bg-[#A5F02F] text-black" : "text-[#36503e] dark:text-[#C4D6CA]"}`}
+                >
+                  Analysis &amp; Metrics
+                </button>
+              </div>
+
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${
                       result.severity === "none" && !result.lowConfidence
-                        ? "bg-emerald-100 text-emerald-800"
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-[#A5F02F]"
                         : result.severity === "high"
-                        ? "bg-rose-100 text-rose-800"
-                        : "bg-amber-100 text-amber-900"
+                        ? "bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300"
+                        : "bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300"
                     }`}
                   >
                     {result.severity === "none" && !result.lowConfidence ? (
@@ -366,10 +423,11 @@ export default function DiseasePage() {
                     )}
                     Severity: {result.severity} • {Math.round(result.confidence * 100)}% confidence
                   </span>
-                  <h2 className="mt-2 text-xl font-bold text-slate-900">{pickL10n(result.diagnosis, lang)}</h2>
+                  <h2 className="mt-2 text-xl font-bold text-[#0D2414] dark:text-white">{pickL10n(result.diagnosis, lang)}</h2>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <button
+                    type="button"
                     onClick={() =>
                       speakText(`${pickL10n(result.diagnosis, lang)}. ${pickL10n(result.treatment, lang)}`, lang)
                     }
@@ -377,113 +435,133 @@ export default function DiseasePage() {
                   >
                     <Volume2 className="h-4 w-4" />
                   </button>
-                  <button onClick={() => downloadReport(result)} className="btn-secondary px-2.5 py-1.5 text-xs" title="Download report">
+                  <button type="button" onClick={() => downloadReport(result)} className="btn-secondary px-2.5 py-1.5 text-xs" title="Download report">
                     <Download className="h-4 w-4" />
                   </button>
-                  <button onClick={() => shareReport(result)} className="btn-secondary px-2.5 py-1.5 text-xs" title="Share report">
+                  <button type="button" onClick={() => shareReport(result)} className="btn-secondary px-2.5 py-1.5 text-xs" title="Share report">
                     <Share2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>
 
               {result.lowConfidence && result.recommendationNote && (
-                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+                <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-xs font-semibold text-amber-200">
                   {pickL10n(result.recommendationNote, lang)}
                 </div>
               )}
 
-              <p className="text-sm text-slate-700">{pickL10n(result.summary, lang)}</p>
+              {hudTab === "diagnose" ? (
+                <div className="space-y-3">
+                  <p className="text-sm text-[#36503e] dark:text-[#C4D6CA]">{pickL10n(result.summary, lang)}</p>
 
-              <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                {result.symptoms && (
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <div className="font-bold uppercase text-slate-700">Symptoms</div>
-                    <p className="mt-1 text-slate-700">{pickL10n(result.symptoms, lang)}</p>
+                  <div className="rounded-xl border border-[#19C765]/40 bg-[#eef6f0] p-3.5 dark:bg-[#07180d]">
+                    <div className="text-xs font-bold uppercase text-[#15803d] dark:text-[#A5F02F]">Treatment Recommendations</div>
+                    <p className="mt-1 text-sm text-[#0D2414] dark:text-[#DCE9E0]">{pickL10n(result.treatment, lang)}</p>
                   </div>
-                )}
-                {result.causes && (
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <div className="font-bold uppercase text-slate-700">Possible Causes</div>
-                    <p className="mt-1 text-slate-700">{pickL10n(result.causes, lang)}</p>
+
+                  {/* Direct 1-Tap Action Strip: Treat Now, Learn More, Ask Community */}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => createTreatmentTask(result)}
+                      className="btn-lime min-h-0 px-3.5 py-2 text-xs"
+                    >
+                      <Wrench className="h-3.5 w-3.5" />
+                      Treat Now (Add Task)
+                    </button>
+                    <Link
+                      href={`/learning?cat=${encodeURIComponent("Crop Diseases")}`}
+                      className="btn-secondary min-h-0 px-3.5 py-2 text-xs"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      Learn More
+                    </Link>
+                    <Link
+                      href={`/community?channel=crop-problems&crop=${encodeURIComponent(result.crop)}&title=${encodeURIComponent(pickL10n(result.diagnosis, "en") + " detected (" + Math.round(result.confidence * 100) + "%)")}&notes=${encodeURIComponent(pickL10n(result.treatment, "en"))}`}
+                      className="btn-secondary min-h-0 px-3.5 py-2 text-xs"
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      Ask Experts in Community
+                    </Link>
                   </div>
-                )}
-              </div>
 
-              <div className="rounded-xl bg-emerald-50 p-3.5">
-                <div className="text-xs font-bold uppercase text-emerald-900">Treatment Recommendations</div>
-                <p className="mt-1 text-sm text-emerald-950">{pickL10n(result.treatment, lang)}</p>
-              </div>
+                  {taskCreatedMsg && (
+                    <div className="text-xs font-bold text-[#19C765]">{taskCreatedMsg}</div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2 text-xs">
+                    {result.symptoms && (
+                      <div className="rounded-xl border border-[#163621] bg-[#f4f9f5] p-3 dark:bg-[#050805]">
+                        <div className="font-bold uppercase text-[#19C765]">Symptoms</div>
+                        <p className="mt-1 text-[#36503e] dark:text-[#C4D6CA]">{pickL10n(result.symptoms, lang)}</p>
+                      </div>
+                    )}
+                    {result.causes && (
+                      <div className="rounded-xl border border-[#163621] bg-[#f4f9f5] p-3 dark:bg-[#050805]">
+                        <div className="font-bold uppercase text-[#19C765]">Possible Causes</div>
+                        <p className="mt-1 text-[#36503e] dark:text-[#C4D6CA]">{pickL10n(result.causes, lang)}</p>
+                      </div>
+                    )}
+                  </div>
 
-              {result.prevention && (
-                <div className="rounded-xl border border-emerald-200 bg-white p-3.5 text-xs">
-                  <div className="font-bold uppercase text-emerald-900">Preventive Measures</div>
-                  <p className="mt-1 text-slate-700">{pickL10n(result.prevention, lang)}</p>
+                  {result.prevention && (
+                    <div className="rounded-xl border border-[#19C765]/30 bg-[#f4f9f5] p-3.5 text-xs dark:bg-[#050805]">
+                      <div className="font-bold uppercase text-[#15803d] dark:text-[#A5F02F]">Preventive Measures</div>
+                      <p className="mt-1 text-[#36503e] dark:text-[#C4D6CA]">{pickL10n(result.prevention, lang)}</p>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-xl border border-[#163621] bg-[#f4f9f5] p-2.5 dark:bg-[#050805]">
+                      <span className="text-[#789582]">Healthy Green</span>
+                      <div className="font-bold text-[#19C765]">{result.metrics.healthyGreenPct}%</div>
+                    </div>
+                    <div className="rounded-xl border border-[#163621] bg-[#f4f9f5] p-2.5 dark:bg-[#050805]">
+                      <span className="text-[#789582]">Chlorosis Yellow</span>
+                      <div className="font-bold text-amber-400">{result.metrics.chlorosisYellowPct}%</div>
+                    </div>
+                    <div className="rounded-xl border border-[#163621] bg-[#f4f9f5] p-2.5 dark:bg-[#050805]">
+                      <span className="text-[#789582]">Lesions / Spots</span>
+                      <div className="font-bold text-rose-400">
+                        {result.metrics.lesionBrownPct}% ({result.metrics.lesionSpotCount})
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <div className="rounded-xl bg-slate-50 p-2.5">
-                  <span className="text-slate-500">Healthy Green</span>
-                  <div className="font-bold text-emerald-700">{result.metrics.healthyGreenPct}%</div>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-2.5">
-                  <span className="text-slate-500">Chlorosis Yellow</span>
-                  <div className="font-bold text-amber-700">{result.metrics.chlorosisYellowPct}%</div>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-2.5">
-                  <span className="text-slate-500">Lesions / Spots</span>
-                  <div className="font-bold text-rose-700">
-                    {result.metrics.lesionBrownPct}% ({result.metrics.lesionSpotCount})
-                  </div>
-                </div>
-              </div>
-
-              <p className="text-[11px] text-slate-500">{pickL10n(result.disclaimer, lang)}</p>
+              <p className="text-[11px] text-[#789582]">{pickL10n(result.disclaimer, lang)}</p>
             </div>
           )}
 
           {droneResult && (
-            <div className="card space-y-4">
-              <h2 className="text-xl font-bold text-slate-900">
-                Drone Canopy Vigor (Est. NDVI {droneResult.estimatedNdvi})
-              </h2>
-              <p className="text-sm font-medium text-emerald-800">{pickL10n(droneResult.status, lang)}</p>
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div className="card-soft">
-                  <div className="text-xs text-slate-500">Canopy Coverage</div>
-                  <div className="text-lg font-bold text-emerald-900">{droneResult.canopyCoveragePct}%</div>
-                </div>
-                <div className="rounded-2xl bg-amber-50 p-4">
-                  <div className="text-xs text-slate-500">Stressed Zone</div>
-                  <div className="text-lg font-bold text-amber-900">{droneResult.stressedAreaPct}%</div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {Object.entries(droneResult.quadrants).map(([q, score]) => (
-                  <div key={q} className="rounded-xl border border-slate-200 p-2.5">
-                    <span className="capitalize text-slate-500">{q}</span>
-                    <div className="font-bold text-slate-900">Vigor {score}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <FieldNdviMap
+              crop={droneResult.crop}
+              avgNdvi={droneResult.estimatedNdvi}
+              canopyPct={droneResult.canopyCoveragePct}
+              stressedPct={droneResult.stressedAreaPct}
+              quadrants={droneResult.quadrants}
+              sourceLabel={pickL10n(droneResult.status, lang)}
+            />
           )}
 
           {history.length > 0 && (
             <div className="card space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">Detection History</h3>
+              <h3 className="text-sm font-bold text-[#0D2414] dark:text-white">Detection History</h3>
               <div className="space-y-2 max-h-60 overflow-y-auto">
                 {history.slice(0, 8).map((item, idx) => (
                   <button
                     key={item.id ?? idx}
                     onClick={() => setResult(item)}
-                    className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-left text-xs hover:bg-emerald-50"
+                    className="flex w-full items-center justify-between rounded-xl border border-[#163621] bg-[#f4f9f5] px-3 py-2 text-left text-xs hover:border-[#A5F02F] dark:bg-[#050805]"
                   >
-                    <div>
+                    <div className="text-[#0D2414] dark:text-white">
                       <span className="font-semibold capitalize">{item.crop}</span> •{" "}
                       <span>{pickL10n(item.diagnosis, lang)}</span>
                     </div>
-                    <span className="font-semibold text-slate-600">
+                    <span className="font-semibold text-[#19C765]">
                       {item.severity} ({Math.round((item.confidence || 0) * 100)}%)
                     </span>
                   </button>

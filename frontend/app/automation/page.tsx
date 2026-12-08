@@ -158,13 +158,17 @@ export default function AutomationPage() {
         body: JSON.stringify({ email: emailInput.trim() || null, notifyEmail }),
       });
       await refreshProfile();
-      const res = await apiRequest<{ dispatches: { channel: string; status: string }[] }>("/api/auth/notifications/send-update", {
+      const res = await apiRequest<{ skippedDuplicate?: boolean; message?: string; dispatches: { channel: string; status: string }[] }>("/api/auth/notifications/send-update", {
         method: "POST",
         body: JSON.stringify({ category: "FARM_UPDATE" }),
       });
       const history = await apiRequest<{ id: number; channel: string; category: string; message: string; status: string; providerInfo: string; createdAt: string }[]>("/api/auth/notifications");
       setNotifLogs(history);
-      setNotifStatus(`Dispatched: ${res.dispatches.map((d) => `${d.channel} (${d.status})`).join(" • ")}`);
+      setNotifStatus(
+        res.skippedDuplicate
+          ? (res.message || "Duplicate alert skipped — already sent today.")
+          : `Dispatched: ${res.dispatches.map((d) => `${d.channel} (${d.status})`).join(" • ")}`
+      );
     } catch (err) {
       setNotifStatus(err instanceof Error ? err.message : "Failed to dispatch update");
     }
@@ -203,7 +207,7 @@ export default function AutomationPage() {
         }),
       });
       await refreshProfile();
-      const regenerated = await apiRequest<FarmTask[]>("/api/advisory/automation/setup", {
+      await apiRequest("/api/advisory/automation/setup", {
         method: "POST",
         body: JSON.stringify({
           crop: primaryCrop,
@@ -214,7 +218,13 @@ export default function AutomationPage() {
           rainMm: null,
         }),
       });
-      setTasks(regenerated);
+      const rebuilt = await apiRequest<FarmTask[]>("/api/advisory/tasks");
+      setTasks(rebuilt);
+      await apiRequest("/api/auth/notifications/auto-reminders", {
+        method: "POST",
+        body: JSON.stringify({}),
+      }).catch(() => undefined);
+      window.dispatchEvent(new CustomEvent("shetisutra:refresh-notifs"));
       await loadAllAutomationData();
       setNotice(
         pickL10n(

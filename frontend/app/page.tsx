@@ -201,6 +201,23 @@ export default function DashboardPage() {
       }
       if (irrRes) setIrrPlan(irrRes);
       if (aiRes) setAiBrief(aiRes);
+
+      // Automatically generate deduplicated Irrigation / Fertilizer / Harvest reminders once per day
+      if (farmer?.id && typeof window !== "undefined") {
+        const remindKey = `shetisutra_autoremind_${farmer.id}_${new Date().toISOString().slice(0, 10)}`;
+        if (!sessionStorage.getItem(remindKey)) {
+          sessionStorage.setItem(remindKey, "1");
+          apiRequest("/api/auth/notifications/auto-reminders", {
+            method: "POST",
+            body: JSON.stringify({
+              rainMm: weatherRes?.days?.[0]?.rainMm ?? null,
+              tempMax: weatherRes?.days?.[0]?.tempMax ?? null,
+            }),
+          })
+            .then(() => window.dispatchEvent(new CustomEvent("shetisutra:refresh-notifs")))
+            .catch(() => undefined);
+        }
+      }
     } finally {
       setAiLoading(false);
       setAutoSyncing(false);

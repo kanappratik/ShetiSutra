@@ -22,6 +22,15 @@ public class SoilTestRecord {
   private Double nitrogen;
   private Double phosphorus;
   private Double potassium;
+  @Column(length = 120)
+  private String labName;
+  @Column(length = 80)
+  private String sampleCode;
+  @Column(length = 160)
+  private String fileName;
+  @Column(columnDefinition = "TEXT")
+  private String previewDataUrl;
+  private Boolean verifiedByFarmer = false;
   @Column(length = 2000)
   private String recommendationEn;
   @Column(length = 2000)
@@ -47,6 +56,16 @@ public class SoilTestRecord {
   public void setPhosphorus(Double phosphorus) { this.phosphorus = phosphorus; }
   public Double getPotassium() { return potassium; }
   public void setPotassium(Double potassium) { this.potassium = potassium; }
+  public String getLabName() { return labName; }
+  public void setLabName(String labName) { this.labName = labName; }
+  public String getSampleCode() { return sampleCode; }
+  public void setSampleCode(String sampleCode) { this.sampleCode = sampleCode; }
+  public String getFileName() { return fileName; }
+  public void setFileName(String fileName) { this.fileName = fileName; }
+  public String getPreviewDataUrl() { return previewDataUrl; }
+  public void setPreviewDataUrl(String previewDataUrl) { this.previewDataUrl = previewDataUrl; }
+  public Boolean getVerifiedByFarmer() { return verifiedByFarmer; }
+  public void setVerifiedByFarmer(Boolean verifiedByFarmer) { this.verifiedByFarmer = verifiedByFarmer; }
   public String getRecommendationEn() { return recommendationEn; }
   public void setRecommendationEn(String recommendationEn) { this.recommendationEn = recommendationEn; }
   public String getRecommendationHi() { return recommendationHi; }

@@ -6,6 +6,7 @@ import com.shetisutra.common.ApiException;
 import com.shetisutra.common.CurrentUser;
 import com.shetisutra.common.L10n;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -24,16 +25,22 @@ public class SchemesService {
   private static final String CACHE_KEY = "schemes:catalog:v2";
   private final SchemeRepository schemes;
   private final SavedSchemeRepository saved;
+  private final InsurancePolicyRepository policies;
+  private final InsuranceClaimRepository claims;
   private final StringRedisTemplate redis;
   private final ObjectMapper mapper;
 
   public SchemesService(
       SchemeRepository schemes,
       SavedSchemeRepository saved,
+      InsurancePolicyRepository policies,
+      InsuranceClaimRepository claims,
       StringRedisTemplate redis,
       ObjectMapper mapper) {
     this.schemes = schemes;
     this.saved = saved;
+    this.policies = policies;
+    this.claims = claims;
     this.redis = redis;
     this.mapper = mapper;
   }
@@ -182,5 +189,182 @@ public class SchemesService {
     body.put("category", scheme.getCategory());
     body.put("saved", isSaved);
     return body;
+  }
+
+  // ---- Crop Insurance & Claim Assistant (PMFBY / Govt Policy) ----
+
+  public List<Map<String, Object>> listInsurancePolicies() {
+    return policies.findByFarmerIdOrderByCreatedAtDesc(CurrentUser.id()).stream()
+        .map(SchemesService::policyView)
+        .toList();
+  }
+
+  public Map<String, Object> createInsurancePolicy(SchemesController.PolicyRequest req) {
+    if (req.policyNumber() == null || req.policyNumber().isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Policy number is required.");
+    }
+    InsurancePolicy p = new InsurancePolicy();
+    p.setFarmerId(CurrentUser.id());
+    p.setSchemeName(req.schemeName() == null || req.schemeName().isBlank() ? "PMFBY (Pradhan Mantri Fasal Bima Yojana)" : req.schemeName().trim());
+    p.setInsurerName(req.insurerName() == null || req.insurerName().isBlank() ? "Agriculture Insurance Company (AIC)" : req.insurerName().trim());
+    p.setPolicyNumber(req.policyNumber().trim());
+    p.setCrop(req.crop() == null || req.crop().isBlank() ? "onion" : req.crop().trim().toLowerCase());
+    p.setSeason(req.season() == null || req.season().isBlank() ? "Kharif" : req.season().trim());
+    p.setAcresInsured(req.acresInsured() == null || req.acresInsured() <= 0 ? 2.0 : req.acresInsured());
+    p.setSumInsuredInr(req.sumInsuredInr() == null || req.sumInsuredInr() <= 0 ? 45000.0 : req.sumInsuredInr());
+    p.setPremiumPaidInr(req.premiumPaidInr() == null || req.premiumPaidInr() < 0 ? 900.0 : req.premiumPaidInr());
+    p.setValidFrom(req.validFrom());
+    p.setValidTo(req.validTo());
+    p.setStatus(req.status() == null || req.status().isBlank() ? "Active" : req.status().trim());
+    return policyView(policies.save(p));
+  }
+
+  public Map<String, Object> deleteInsurancePolicy(long id) {
+    InsurancePolicy p = policies.findByIdAndFarmerId(id, CurrentUser.id())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Insurance policy not found"));
+    policies.delete(p);
+    return Map.of("deleted", true, "id", id);
+  }
+
+  public List<Map<String, Object>> listInsuranceClaims() {
+    return claims.findByFarmerIdOrderByUpdatedAtDesc(CurrentUser.id()).stream()
+        .map(this::claimView)
+        .toList();
+  }
+
+  public Map<String, Object> createInsuranceClaim(SchemesController.ClaimRequest req) {
+    long uid = CurrentUser.id();
+    InsurancePolicy linkedPolicy = req.policyId() != null
+        ? policies.findByIdAndFarmerId(req.policyId(), uid).orElse(null)
+        : null;
+
+    double insuredAcres = linkedPolicy != null ? Math.max(0.1, linkedPolicy.getAcresInsured()) : 2.0;
+    double sumInsured = linkedPolicy != null ? linkedPolicy.getSumInsuredInr() : 45000.0;
+    double affAcres = Math.min(insuredAcres, Math.max(0.1, req.affectedAcres() == null ? 1.0 : req.affectedAcres()));
+    double lossPct = Math.min(100.0, Math.max(5.0, req.estimatedLossPct() == null ? 40.0 : req.estimatedLossPct()));
+    double estPayout = Math.round(sumInsured * (affAcres / insuredAcres) * (lossPct / 100.0));
+
+    InsuranceClaim c = new InsuranceClaim();
+    c.setFarmerId(uid);
+    c.setPolicyId(linkedPolicy != null ? linkedPolicy.getId() : req.policyId());
+    c.setCrop(req.crop() != null && !req.crop().isBlank()
+        ? req.crop().trim().toLowerCase()
+        : (linkedPolicy != null ? linkedPolicy.getCrop() : "onion"));
+    c.setCauseOfLoss(req.causeOfLoss() == null || req.causeOfLoss().isBlank() ? "Unseasonal Rain" : req.causeOfLoss().trim());
+    c.setIncidentDate(req.incidentDate() != null ? req.incidentDate() : LocalDate.now());
+    c.setAffectedAcres(affAcres);
+    c.setEstimatedLossPct(lossPct);
+    c.setEstimatedClaimInr(estPayout);
+    c.setApplicationRef(req.applicationRef() != null ? req.applicationRef().trim() : null);
+    c.setClaimStatus(req.claimStatus() == null || req.claimStatus().isBlank() ? "Intimated (72h)" : req.claimStatus().trim());
+    c.setNotes(req.notes());
+    c.setDamagePhotosJson(serializeSafePhotos(req.damagePhotos()));
+    c.setChecklistJson(serializeChecklist(req.checklist() != null && !req.checklist().isEmpty()
+        ? req.checklist()
+        : defaultChecklistMap()));
+    c.setUpdatedAt(Instant.now());
+    return claimView(claims.save(c));
+  }
+
+  public Map<String, Object> updateInsuranceClaim(long id, SchemesController.ClaimRequest req) {
+    InsuranceClaim c = claims.findByIdAndFarmerId(id, CurrentUser.id())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Insurance claim not found"));
+    if (req.claimStatus() != null && !req.claimStatus().isBlank()) c.setClaimStatus(req.claimStatus().trim());
+    if (req.applicationRef() != null) c.setApplicationRef(req.applicationRef().trim());
+    if (req.notes() != null) c.setNotes(req.notes());
+    if (req.affectedAcres() != null && req.affectedAcres() > 0) c.setAffectedAcres(req.affectedAcres());
+    if (req.estimatedLossPct() != null && req.estimatedLossPct() > 0) c.setEstimatedLossPct(Math.min(100.0, req.estimatedLossPct()));
+    if (req.damagePhotos() != null) c.setDamagePhotosJson(serializeSafePhotos(req.damagePhotos()));
+    if (req.checklist() != null) c.setChecklistJson(serializeChecklist(req.checklist()));
+    c.setUpdatedAt(Instant.now());
+    return claimView(claims.save(c));
+  }
+
+  public Map<String, Object> deleteInsuranceClaim(long id) {
+    InsuranceClaim c = claims.findByIdAndFarmerId(id, CurrentUser.id())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Insurance claim not found"));
+    claims.delete(c);
+    return Map.of("deleted", true, "id", id);
+  }
+
+  private static Map<String, Boolean> defaultChecklistMap() {
+    Map<String, Boolean> m = new LinkedHashMap<>();
+    m.put("72-Hour Crop Loss Intimation (PMFBY / Helpline 14447)", true);
+    m.put("7/12 Land Extract (Satbara) / Tenant Agreement", false);
+    m.put("Insurance Policy Receipt / Proposal Copy", true);
+    m.put("Aadhaar Card & Bank Passbook (DBT Linked)", false);
+    m.put("Damage Field Photographs (Timestamped)", false);
+    m.put("Sowing / Crop Cut Certificate (Patwari / Talathi)", false);
+    return m;
+  }
+
+  private String serializeSafePhotos(List<String> photos) {
+    if (photos == null || photos.isEmpty()) return "[]";
+    List<String> valid = new ArrayList<>();
+    for (String p : photos) {
+      if (p != null && p.startsWith("data:image/") && p.length() <= 350_000 && valid.size() < 4) {
+        valid.add(p);
+      }
+    }
+    try {
+      return mapper.writeValueAsString(valid);
+    } catch (Exception e) {
+      return "[]";
+    }
+  }
+
+  private String serializeChecklist(Map<String, Boolean> list) {
+    try {
+      return mapper.writeValueAsString(list);
+    } catch (Exception e) {
+      return "{}";
+    }
+  }
+
+  private static Map<String, Object> policyView(InsurancePolicy p) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("id", p.getId());
+    m.put("schemeName", p.getSchemeName());
+    m.put("insurerName", p.getInsurerName());
+    m.put("policyNumber", p.getPolicyNumber());
+    m.put("crop", p.getCrop());
+    m.put("season", p.getSeason());
+    m.put("acresInsured", p.getAcresInsured());
+    m.put("sumInsuredInr", p.getSumInsuredInr());
+    m.put("premiumPaidInr", p.getPremiumPaidInr());
+    m.put("validFrom", p.getValidFrom() == null ? null : p.getValidFrom().toString());
+    m.put("validTo", p.getValidTo() == null ? null : p.getValidTo().toString());
+    m.put("status", p.getStatus());
+    return m;
+  }
+
+  private Map<String, Object> claimView(InsuranceClaim c) {
+    List<String> photos = List.of();
+    Map<String, Boolean> checklist = defaultChecklistMap();
+    try {
+      if (c.getDamagePhotosJson() != null) {
+        photos = mapper.readValue(c.getDamagePhotosJson(), new TypeReference<List<String>>() {});
+      }
+      if (c.getChecklistJson() != null && !c.getChecklistJson().isBlank()) {
+        checklist = mapper.readValue(c.getChecklistJson(), new TypeReference<LinkedHashMap<String, Boolean>>() {});
+      }
+    } catch (Exception ignored) {
+    }
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("id", c.getId());
+    m.put("policyId", c.getPolicyId());
+    m.put("crop", c.getCrop());
+    m.put("causeOfLoss", c.getCauseOfLoss());
+    m.put("incidentDate", c.getIncidentDate() == null ? null : c.getIncidentDate().toString());
+    m.put("affectedAcres", c.getAffectedAcres());
+    m.put("estimatedLossPct", c.getEstimatedLossPct());
+    m.put("estimatedClaimInr", c.getEstimatedClaimInr());
+    m.put("damagePhotos", photos);
+    m.put("checklist", checklist);
+    m.put("applicationRef", c.getApplicationRef());
+    m.put("claimStatus", c.getClaimStatus());
+    m.put("notes", c.getNotes());
+    m.put("updatedAt", c.getUpdatedAt().toString());
+    return m;
   }
 }

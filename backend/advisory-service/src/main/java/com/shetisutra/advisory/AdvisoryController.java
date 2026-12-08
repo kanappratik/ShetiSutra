@@ -3,6 +3,7 @@ package com.shetisutra.advisory;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -93,12 +94,65 @@ public class AdvisoryController {
   @PostMapping("/soil-tests")
   public Map<String, Object> saveSoilTest(@RequestBody SoilTestRequest req) {
     return advisory.saveSoilTest(
-        req.crop(), req.ph(), req.ec(), req.organicCarbon(), req.nitrogen(), req.phosphorus(), req.potassium());
+        req.crop(), req.ph(), req.ec(), req.organicCarbon(), req.nitrogen(), req.phosphorus(), req.potassium(),
+        req.labName(), req.sampleCode(), req.fileName(), req.previewDataUrl(), req.verifiedByFarmer());
+  }
+
+  @PutMapping("/soil-tests/{id}/verify")
+  public Map<String, Object> verifySoilTest(@PathVariable long id, @RequestBody SoilTestRequest req) {
+    return advisory.verifySoilTest(
+        id, req.crop(), req.ph(), req.ec(), req.organicCarbon(), req.nitrogen(), req.phosphorus(), req.potassium(),
+        req.labName(), req.sampleCode());
+  }
+
+  @DeleteMapping("/soil-tests/{id}")
+  public Map<String, Object> deleteSoilTest(@PathVariable long id) {
+    return advisory.deleteSoilTest(id);
   }
 
   @GetMapping("/soil-tests")
   public List<Map<String, Object>> soilHistory() {
     return advisory.soilHistory();
+  }
+
+  @GetMapping("/soil-tests/compare")
+  public Map<String, Object> compareSoilTests(
+      @RequestParam(required = false) Long baseId,
+      @RequestParam(required = false) Long latestId) {
+    return advisory.compareSoilTests(baseId, latestId);
+  }
+
+  @GetMapping("/community/posts")
+  public List<Map<String, Object>> communityPosts(
+      @RequestParam(required = false) String channel,
+      @RequestParam(required = false) String district,
+      @RequestParam(required = false) String q) {
+    return advisory.listCommunityPosts(channel, district, q);
+  }
+
+  @PostMapping("/community/posts")
+  public Map<String, Object> createCommunityPost(@RequestBody CommunityPostRequest req) {
+    return advisory.createCommunityPost(req);
+  }
+
+  @PostMapping("/community/posts/{id}/replies")
+  public Map<String, Object> replyCommunityPost(@PathVariable long id, @RequestBody CommunityReplyRequest req) {
+    return advisory.addCommunityReply(id, req);
+  }
+
+  @PostMapping("/community/posts/{id}/upvote")
+  public Map<String, Object> upvoteCommunityPost(@PathVariable long id) {
+    return advisory.upvoteCommunityPost(id);
+  }
+
+  @PostMapping("/community/posts/{id}/resolve")
+  public Map<String, Object> resolveCommunityPost(@PathVariable long id) {
+    return advisory.resolveCommunityPost(id);
+  }
+
+  @DeleteMapping("/community/posts/{id}")
+  public Map<String, Object> deleteCommunityPost(@PathVariable long id) {
+    return advisory.deleteCommunityPost(id);
   }
 
   @PostMapping("/assistant")
@@ -140,7 +194,11 @@ public class AdvisoryController {
   public record TaskCreateRequest(String crop, String category, String title, String detail, LocalDate dueDate) {}
   public record TaskUpdateRequest(String status, LocalDate dueDate, String problemNote) {}
   public record SoilTestRequest(
-      String crop, Double ph, Double ec, Double organicCarbon, Double nitrogen, Double phosphorus, Double potassium) {}
+      String crop, Double ph, Double ec, Double organicCarbon, Double nitrogen, Double phosphorus, Double potassium,
+      String labName, String sampleCode, String fileName, String previewDataUrl, Boolean verifiedByFarmer) {}
+  public record CommunityPostRequest(
+      String channel, String authorName, String district, String crop, String title, String content, String imageDataUrl) {}
+  public record CommunityReplyRequest(String authorName, String content, Boolean asExpert) {}
   public record AssistantRequest(
       String question, String crop, String soil, Double rainMm, Double tempMax,
       Double profit, String irrigationSummary, Double acres, String district, String stage) {}

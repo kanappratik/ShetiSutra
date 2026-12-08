@@ -17,6 +17,7 @@ import { useAuth } from "@/lib/auth-context";
 import { L10n, pickL10n } from "@/lib/i18n";
 import { loadSnapshot, saveSnapshot } from "@/lib/offline";
 import { speakText } from "@/components/VoiceAssistant";
+import { PlantingPlaybooksSection } from "@/components/PlantingPlaybooksSection";
 
 interface CourseLesson {
   id: string;
@@ -383,6 +384,7 @@ const LESSONS: CourseLesson[] = CATEGORIES_25.map((cat, index) => {
 
 export default function LearningHubPage() {
   const { farmer, token, lang } = useAuth();
+  const [academyMode, setAcademyMode] = useState<"university" | "planting" | "playbooks">("university");
   const [tab, setTab] = useState<"all" | "continue" | "popular" | "recommended" | "recent" | "saved" | "completed">("all");
   const [selectedCat, setSelectedCat] = useState<string>("All");
   const [search, setSearch] = useState("");
@@ -398,7 +400,12 @@ export default function LearningHubPage() {
   const [aiAnswer, setAiAnswer] = useState("");
 
   useEffect(() => {
-    const paramCat = new URLSearchParams(window.location.search).get("cat");
+    const params = new URLSearchParams(window.location.search);
+    const paramSection = params.get("section");
+    if (paramSection === "planting" || paramSection === "playbooks") {
+      setAcademyMode(paramSection);
+    }
+    const paramCat = params.get("cat");
     if (paramCat) {
       setSelectedCat(paramCat);
       const found = LESSONS.find((l) => l.category === paramCat);
@@ -546,8 +553,72 @@ export default function LearningHubPage() {
             </div>
           </div>
         </div>
+      </section>
 
-        {/* Dashboard Tabs & Search */}
+      {/* Unified Option Selector: Practical Agriculture University | 12 Planting Techniques | 12 Crop Playbooks */}
+      <div className="grid grid-cols-1 gap-2 rounded-md border border-[#c8ded0] bg-[#eef6f0] p-1.5 sm:grid-cols-3 dark:border-[#164028] dark:bg-[#070B08]">
+        {[
+          {
+            id: "university" as const,
+            label: pickL10n(
+              {
+                en: "Practical Agriculture University (25 Courses)",
+                hi: "व्यावहारिक कृषि विश्वविद्यालय (25 कोर्स)",
+                mr: "व्यावहारिक कृषी विद्यापीठ (२५ अभ्यासक्रम)",
+              },
+              lang
+            ),
+          },
+          {
+            id: "planting" as const,
+            label: pickL10n(
+              {
+                en: "12 Planting Techniques",
+                hi: "12 रोपण तकनीकें",
+                mr: "१२ लागवड पद्धती",
+              },
+              lang
+            ),
+          },
+          {
+            id: "playbooks" as const,
+            label: pickL10n(
+              {
+                en: "12 Crop Playbooks",
+                hi: "12 फसल खेती गाइड",
+                mr: "१२ पीक मार्गदर्शिका",
+              },
+              lang
+            ),
+          },
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setAcademyMode(opt.id)}
+            className={`rounded-sm px-3.5 py-2.5 text-xs font-extrabold transition ${
+              academyMode === opt.id
+                ? "bg-[#A5F02F] text-[#050805] shadow-sm"
+                : "text-[#36503e] hover:text-[#0D2414] dark:text-[#C4D6CA] dark:hover:text-white"
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {academyMode === "planting" && (
+        <PlantingPlaybooksSection mode="planting" lang={lang} primaryCrop={farmer?.primaryCrop} />
+      )}
+
+      {academyMode === "playbooks" && (
+        <PlantingPlaybooksSection mode="playbooks" lang={lang} primaryCrop={farmer?.primaryCrop} />
+      )}
+
+      {academyMode === "university" && (
+        <>
+      {/* Dashboard Tabs & Search */}
+      <section className="card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
             {(
@@ -949,6 +1020,8 @@ export default function LearningHubPage() {
           </div>
         </article>
       </div>
+        </>
+      )}
     </div>
   );
 }

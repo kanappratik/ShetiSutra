@@ -71,6 +71,13 @@ public class AuthController {
         request == null ? new SendUpdateRequest(null, null, null, null, null) : request);
   }
 
+  @PostMapping("/notifications/auto-reminders")
+  public Map<String, Object> autoReminders(@RequestBody(required = false) AutoReminderRequest request) {
+    return auth.syncAutoReminders(
+        request == null ? null : request.rainMm(),
+        request == null ? null : request.tempMax());
+  }
+
   @GetMapping("/notifications")
   public List<Map<String, Object>> notifications() {
     return auth.notificationHistory();
@@ -195,6 +202,8 @@ public class AuthController {
       String message,
       List<String> channels,
       String lang) {}
+
+  public record AutoReminderRequest(Double rainMm, Double tempMax) {}
 
   public record AdminVerifyRequest(
       Boolean verified,

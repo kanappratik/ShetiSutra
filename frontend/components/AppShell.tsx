@@ -56,15 +56,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notifs, setNotifs] = useState<HeaderNotif[]>([]);
 
   useEffect(() => {
+    const refreshHandler = () => {
+      if (!token) return;
+      apiRequest<HeaderNotif[]>("/api/auth/notifications")
+        .then(setNotifs)
+        .catch(() => undefined);
+    };
     const onOpenMore = () => setMoreOpen(true);
     const onOpenVoice = () => setVoiceOpen(true);
     window.addEventListener("shetisutra:open-more", onOpenMore);
     window.addEventListener("shetisutra:open-voice", onOpenVoice);
+    window.addEventListener("shetisutra:refresh-notifs", refreshHandler);
     return () => {
       window.removeEventListener("shetisutra:open-more", onOpenMore);
       window.removeEventListener("shetisutra:open-voice", onOpenVoice);
+      window.removeEventListener("shetisutra:refresh-notifs", refreshHandler);
     };
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     if (!token) {

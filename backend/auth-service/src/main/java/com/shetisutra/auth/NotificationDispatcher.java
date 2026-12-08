@@ -61,6 +61,23 @@ public class NotificationDispatcher {
       String otpHighlight,
       Map<String, String> farmFacts,
       String farmerName) {
+    return sendRichEmail(farmerId, email, category, subject, plainMessage, language, otpHighlight, farmFacts, farmerName, null);
+  }
+
+  public NotificationLog sendRichEmail(
+      Long farmerId,
+      String email,
+      String category,
+      String subject,
+      String plainMessage,
+      String language,
+      String otpHighlight,
+      Map<String, String> farmFacts,
+      String farmerName,
+      String dedupKey) {
+    if (dedupKey != null && farmerId != null && logs.existsByFarmerIdAndDedupKey(farmerId, dedupKey)) {
+      return null;
+    }
     NotificationLog entry = new NotificationLog();
     entry.setFarmerId(farmerId);
     entry.setEmail(email);
@@ -68,6 +85,7 @@ public class NotificationDispatcher {
     entry.setCategory(category);
     entry.setSubject(subject);
     entry.setMessage(plainMessage);
+    entry.setDedupKey(dedupKey);
 
     if (email == null || email.isBlank()) {
       entry.setStatus("SKIPPED");
@@ -131,6 +149,40 @@ public class NotificationDispatcher {
       log.warn("Email send failed for {}: {}", email, ex.getMessage());
     }
     return logs.save(entry);
+  }
+
+  /**
+   * Saves a deduplicated in-app + optional email reminder.
+   * Returns null if a notification with the same dedupKey was already recorded for this farmer.
+   */
+  public NotificationLog dispatchDeduplicatedReminder(
+      Long farmerId,
+      String email,
+      boolean notifyEmail,
+      String category,
+      String subject,
+      String message,
+      String lang,
+      Map<String, String> farmFacts,
+      String farmerName,
+      String dedupKey) {
+    if (dedupKey != null && farmerId != null && logs.existsByFarmerIdAndDedupKey(farmerId, dedupKey)) {
+      return null;
+    }
+    if (notifyEmail && email != null && !email.isBlank() && hasLiveEmailProvider()) {
+      return sendRichEmail(farmerId, email, category, subject, message, lang, null, farmFacts, farmerName, dedupKey);
+    }
+    NotificationLog inApp = new NotificationLog();
+    inApp.setFarmerId(farmerId);
+    inApp.setEmail(email);
+    inApp.setChannel("IN_APP");
+    inApp.setCategory(category);
+    inApp.setSubject(subject);
+    inApp.setMessage(message);
+    inApp.setDedupKey(dedupKey);
+    inApp.setStatus("SENT_LIVE");
+    inApp.setProviderInfo("Automated Farm Reminder (" + normalizeLang(lang) + ")");
+    return logs.save(inApp);
   }
 
   private String buildHtmlEmail(

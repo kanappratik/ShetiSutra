@@ -7,6 +7,9 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.WeekFields;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -414,6 +417,18 @@ public class AuthService {
           "Live Email service requires SMTP credentials in .env.");
     }
 
+    String dedupKey = "UPDATE:" + category + ":" + LocalDate.now() + ":" + Math.abs((subject + message).hashCode());
+    if (logs.existsByFarmerIdAndDedupKey(farmer.getId(), dedupKey)) {
+      Map<String, Object> dupOut = new LinkedHashMap<>();
+      dupOut.put("ok", true);
+      dupOut.put("skippedDuplicate", true);
+      dupOut.put("language", lang);
+      dupOut.put("liveEmailConfigured", true);
+      dupOut.put("message", "Alert already sent today — duplicate prevented.");
+      dupOut.put("dispatches", List.of());
+      return dupOut;
+    }
+
     List<Map<String, Object>> results = new ArrayList<>();
     NotificationLog email = dispatcher.sendRichEmail(
         farmer.getId(),
@@ -424,18 +439,125 @@ public class AuthService {
         lang,
         null,
         farmSummaryMap(farmer, lang),
-        farmer.getName());
-    results.add(logView(email));
+        farmer.getName(),
+        dedupKey);
+    if (email != null) {
+      results.add(logView(email));
+    }
 
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("ok", true);
+    out.put("skippedDuplicate", false);
     out.put("language", lang);
     out.put("liveEmailConfigured", true);
     out.put("dispatches", results);
     return out;
   }
 
-  /** Automated daily farm morning email digest at 07:00 AM IST guarded by Redis lock across scaled replicas. */
+  /** Computes & dispatches deduplicated Irrigation, Fertilizer, and Harvest reminders for the signed-in farmer. */
+  public Map<String, Object> syncAutoReminders(Double rainMm, Double tempMax) {
+    Farmer farmer = required();
+    return dispatchLifecycleRemindersForFarmer(farmer, rainMm, tempMax);
+  }
+
+  private Map<String, Object> dispatchLifecycleRemindersForFarmer(Farmer farmer, Double rainMm, Double tempMax) {
+    String lang = NotificationDispatcher.normalizeLang(farmer.getLanguage());
+    String crop = (farmer.getPrimaryCrop() == null || farmer.getPrimaryCrop().isBlank())
+        ? "onion" : farmer.getPrimaryCrop().trim().toLowerCase(Locale.ROOT);
+    String irrMethod = farmer.getIrrigationMethod() == null ? "drip" : farmer.getIrrigationMethod();
+    LocalDate today = LocalDate.now();
+    LocalDate sowing = farmer.getSowingDate() != null ? farmer.getSowingDate() : today.minusDays(35);
+    long daysElapsed = Math.max(0, ChronoUnit.DAYS.between(sowing, today));
+    int maturityDays = switch (crop) {
+      case "potato" -> 95;
+      case "soybean", "tomato" -> 100;
+      case "maize" -> 105;
+      case "onion", "groundnut" -> 115;
+      case "wheat", "rice" -> 125;
+      case "chilli" -> 140;
+      case "cotton" -> 165;
+      case "turmeric" -> 240;
+      case "sugarcane" -> 330;
+      default -> 115;
+    };
+    long daysRemaining = Math.max(0, maturityDays - daysElapsed);
+    boolean notifyEmail = Boolean.TRUE.equals(farmer.getNotifyEmail());
+    Map<String, String> facts = farmSummaryMap(farmer, lang);
+
+    List<Map<String, Object>> sent = new ArrayList<>();
+    int skippedDuplicates = 0;
+
+    // 1. Irrigation Reminder (daily unique dedup key)
+    boolean rainSkip = rainMm != null && rainMm >= 10.0;
+    boolean heatBoost = tempMax != null && tempMax >= 37.0;
+    String irrKey = "AUTO:IRRIGATION:" + crop + ":" + today;
+    String irrSubj = switch (lang) {
+      case "mr" -> rainSkip
+          ? "सिंचन अलर्ट: पाऊस अपेक्षित, आज पंप बंद ठेवा (" + crop.toUpperCase() + ")"
+          : "सिंचन स्मरणपत्र: आज सकाळी पाणी द्या (" + crop.toUpperCase() + ")";
+      case "hi" -> rainSkip
+          ? "सिंचाई अलर्ट: बारिश की संभावना, आज सिंचाई रोकें (" + crop.toUpperCase() + ")"
+          : "सिंचाई रिमाइंडर: आज सुबह सिंचाई करें (" + crop.toUpperCase() + ")";
+      default -> rainSkip
+          ? "Irrigation Skip Alert: Rain forecast covers moisture (" + crop.toUpperCase() + ")"
+          : "Irrigation Reminder: Schedule " + irrMethod + " watering (" + crop.toUpperCase() + ")";
+    };
+    String irrBody = rainSkip
+        ? "Forecast rain (" + Math.round(rainMm) + " mm) meets crop water need today. Skip irrigation to avoid waterlogging."
+        : (heatBoost ? "High heat (>37°C) alert: " : "Routine schedule: ")
+            + "Irrigate " + crop + " (" + irrMethod + ") before 8 AM at root zone.";
+    NotificationLog irrLog = dispatcher.dispatchDeduplicatedReminder(
+        farmer.getId(), farmer.getEmail(), notifyEmail,
+        "IRRIGATION", irrSubj, irrBody, lang, facts, farmer.getName(), irrKey);
+    if (irrLog == null) skippedDuplicates++; else sent.add(logView(irrLog));
+
+    // 2. Fertilizer Reminder (weekly unique dedup key)
+    int weekNum = today.get(WeekFields.ISO.weekOfWeekBasedYear());
+    String fertWindow = daysElapsed <= 20 ? "BASAL" : daysElapsed <= 55 ? "VEG_TOPDRESS" : "POTASH_BOOST";
+    String fertKey = "AUTO:FERTILIZER:" + crop + ":" + today.getYear() + "-W" + weekNum + ":" + fertWindow;
+    String fertSubj = switch (lang) {
+      case "mr" -> "खत स्मरणपत्र (" + crop.toUpperCase() + "): विभाजित मात्रा द्या";
+      case "hi" -> "खाद रिमाइंडर (" + crop.toUpperCase() + "): विभाजित खुराक समय";
+      default -> "Fertilizer Reminder: Split nutrition window for " + crop.toUpperCase();
+    };
+    String fertBody = switch (fertWindow) {
+      case "BASAL" -> "Early stage (" + daysElapsed + " DAS): Ensure basal DAP + MOP & Soil Health Card micronutrients.";
+      case "VEG_TOPDRESS" -> "Vegetative stage (" + daysElapsed + " DAS): Apply split Urea/nitrogen + sulfur in moist soil.";
+      default -> "Flowering/bulking stage (" + daysElapsed + " DAS): Apply Potash (MOP / 0:0:50) for weight & shelf life.";
+    };
+    NotificationLog fertLog = dispatcher.dispatchDeduplicatedReminder(
+        farmer.getId(), farmer.getEmail(), notifyEmail,
+        "FERTILIZER", fertSubj, fertBody, lang, facts, farmer.getName(), fertKey);
+    if (fertLog == null) skippedDuplicates++; else sent.add(logView(fertLog));
+
+    // 3. Harvesting Reminder (cycle-unique dedup key when within 15 days of maturity, or pre-harvest checkpoint)
+    LocalDate estHarvestDate = sowing.plusDays(maturityDays);
+    if (daysRemaining <= 15) {
+      String harvKey = "AUTO:HARVEST:" + crop + ":" + estHarvestDate;
+      String harvSubj = switch (lang) {
+        case "mr" -> "काढणी अलर्ट: " + crop.toUpperCase() + " " + daysRemaining + " दिवसांत तयार";
+        case "hi" -> "कटाई अलर्ट: " + crop.toUpperCase() + " " + daysRemaining + " दिनों में तैयार";
+        default -> "Harvesting Alert: " + crop.toUpperCase() + " ready in ~" + daysRemaining + " days (" + estHarvestDate + ")";
+      };
+      String harvBody = "Pre-harvest checkpoint: Stop chemical sprays 7–10 days before harvest (" + estHarvestDate
+          + "), cut irrigation cleanly 5 days prior, and check AI Mandi rates before lifting.";
+      NotificationLog harvLog = dispatcher.dispatchDeduplicatedReminder(
+          farmer.getId(), farmer.getEmail(), notifyEmail,
+          "HARVEST", harvSubj, harvBody, lang, facts, farmer.getName(), harvKey);
+      if (harvLog == null) skippedDuplicates++; else sent.add(logView(harvLog));
+    }
+
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("ok", true);
+    out.put("generated", sent.size());
+    out.put("skippedDuplicates", skippedDuplicates);
+    out.put("daysRemainingToHarvest", daysRemaining);
+    out.put("expectedHarvestDate", estHarvestDate.toString());
+    out.put("reminders", sent);
+    return out;
+  }
+
+  /** Automated daily farm morning email & reminder sync at 07:00 AM IST guarded by Redis lock across scaled replicas. */
   @Scheduled(cron = "0 0 7 * * *", zone = "Asia/Kolkata")
   public void sendScheduledDailyFarmAlerts() {
     String lockKey = "sched:daily-farm-alert:" + LocalDate.now();
@@ -448,34 +570,10 @@ public class AuthService {
       return;
     }
 
-    if (!dispatcher.hasLiveEmailProvider()) {
-      return;
-    }
-
     for (Farmer farmer : farmers.findAll()) {
-      String lang = NotificationDispatcher.normalizeLang(farmer.getLanguage());
-      String crop = farmer.getPrimaryCrop() == null ? "crop" : farmer.getPrimaryCrop();
-      String place = farmer.getDistrict() != null ? farmer.getDistrict() : farmer.getState();
-      String subj = switch (lang) {
-        case "mr" -> "शेतीसूत्र सकाळचा स्वयंचलित शेत अहवाल (" + crop.toUpperCase() + ")";
-        case "hi" -> "शेतीसूत्र सुबह का स्वचालित कृषि अलर्ट (" + crop.toUpperCase() + ")";
-        default -> "ShetiSutra Automated Morning Advisory (" + crop.toUpperCase() + " - " + place + ")";
-      };
-      String body = localizedDailyAdviceText(farmer, lang);
       CompletableFuture.runAsync(() -> {
         try {
-          if (Boolean.TRUE.equals(farmer.getNotifyEmail()) && farmer.getEmail() != null) {
-            dispatcher.sendRichEmail(
-                farmer.getId(),
-                farmer.getEmail(),
-                "AUTO_DAILY",
-                subj,
-                body,
-                lang,
-                null,
-                farmSummaryMap(farmer, lang),
-                farmer.getName());
-          }
+          dispatchLifecycleRemindersForFarmer(farmer, null, null);
         } catch (Exception ignored) {
         }
       });

@@ -9,10 +9,12 @@ import {
   Sprout,
   Cpu,
   Droplets,
-  Layers,
+  Boxes,
   ShoppingBag,
   GraduationCap,
   Landmark,
+  Users,
+  ShieldCheck,
 } from "lucide-react";
 import { Lang, L10n, pickL10n } from "@/lib/i18n";
 
@@ -30,32 +32,33 @@ interface ToolCategory {
   items: ToolItem[];
 }
 
-// Each item points cleanly to a unique destination page (zero duplicate redirects)
+// Each item maps cleanly 1-to-1 to a unique destination page (zero repeated modules/redirection)
 const TOOL_CATEGORIES: ToolCategory[] = [
   {
     id: "farm-auto",
-    heading: { en: "Daily Farm Tasks & Care", hi: "दैनिक कृषि कार्य व सलाह", mr: "दैनिक शेती कामे व सल्ला" },
+    heading: { en: "Automation, Soil & Stock", hi: "ऑटोमेशन, मिट्टी व स्टॉक", mr: "ऑटोमेशन, माती व साठा" },
     items: [
       {
         id: "smart-auto",
         href: "/automation",
         icon: Cpu,
-        title: { en: "Daily Farm Tasks & Calendar", hi: "दैनिक कार्य व कैलेंडर", mr: "दैनिक कामे व वेळापत्रक" },
-        desc: { en: "Today's tasks, reschedule, skip & crop calendar", hi: "आज के काम, समय-बदलाव व स्वचालित कैलेंडर", mr: "आजची कामे, वेळापत्रक व ऑटोमेशन" },
+        title: { en: "Daily Farm Tasks & Alerts", hi: "दैनिक कार्य व स्वचालित अलर्ट", mr: "दैनिक कामे व अलर्ट" },
+        desc: { en: "Auto lifecycle tasks & deduplicated reminders", hi: "स्वचालित फसल कैलेंडर व अलर्ट", mr: "स्वयंचलित पीक वेळापत्रक व स्मरणपत्रे" },
       },
       {
         id: "advisory-soil",
         href: "/advisory",
         icon: Sprout,
-        title: { en: "Crop & Soil Advisory", hi: "फसल व मिट्टी सलाह", mr: "पीक व माती सल्ला" },
-        desc: { en: "Soil health, fertilizer & crop rotation", hi: "खाद खुराक, मिट्टी कार्ड व फसल चक्र", mr: "खत मात्रा, माती परीक्षण व पीक फेरपालट" },
+        title: { en: "Soil Test Locker & Crop Care", hi: "मिट्टी रिपोर्ट लॉकर व सलाह", mr: "माती अहवाल लॉकर व सल्ला" },
+        desc: { en: "Lab OCR soil records, comparison & verified NPK", hi: "OCR मिट्टी जाँच, तुलना व खाद सलाह", mr: "OCR माती तपासणी, तुलना व खत सल्ला" },
       },
-    ],
-  },
-  {
-    id: "water-planting",
-    heading: { en: "Water & Cultivation", hi: "सिंचाई व रोपण", mr: "पाणी व लागवड" },
-    items: [
+      {
+        id: "smart-inventory",
+        href: "/inventory",
+        icon: Boxes,
+        title: { en: "Smart Inventory Management", hi: "स्मार्ट इन्वेंटरी प्रबंधन", mr: "स्मार्ट साठा व्यवस्थापन" },
+        desc: { en: "Seeds/fertilizer stock, expiry & crop deficit alerts", hi: "बीज/खाद स्टॉक, एक्सपायरी व कम स्टॉक अलर्ट", mr: "बियाणे/खत साठा, मुदत व कमतरता अलर्ट" },
+      },
       {
         id: "irrigation-mgmt",
         href: "/irrigation",
@@ -63,39 +66,46 @@ const TOOL_CATEGORIES: ToolCategory[] = [
         title: { en: "Irrigation Management", hi: "सिंचाई प्रबंधन", mr: "सिंचन व्यवस्थापन" },
         desc: { en: "Auto water plan & 16 irrigation methods", hi: "स्वचालित सिंचाई गणना व 16 तकनीक", mr: "पाणी गणना व १६ सिंचन पद्धती" },
       },
-      {
-        id: "planting-methods",
-        href: "/planting",
-        icon: Layers,
-        title: { en: "Planting & Crop Guides", hi: "रोपण विधियाँ व फसल गाइड", mr: "लागवड पद्धती व पीक माहिती" },
-        desc: { en: "12 planting spacing guides & crop manuals", hi: "12 रोपण तकनीक व 12 फसलों की जानकारी", mr: "१२ लागवड पद्धती व १२ पिकांची माहिती" },
-      },
     ],
   },
   {
-    id: "market-learn-govt",
-    heading: { en: "Market, Learning & Schemes", hi: "बाज़ार, शिक्षा व योजनाएँ", mr: "बाजार, शिक्षण व योजना" },
+    id: "community-insurance-learn",
+    heading: { en: "Community, Insurance, Market & Academy", hi: "समुदाय, बीमा, बाज़ार व शिक्षा", mr: "समुदाय, विमा, बाजार व शिक्षण" },
     items: [
       {
-        id: "mandi-rates",
-        href: "/marketplace",
-        icon: ShoppingBag,
-        title: { en: "AI Mandi Price Check", hi: "AI मंडी भाव जाँच", mr: "AI बाजारभाव तपासणी" },
-        desc: { en: "AI-predicted APMC rates, transport & best mandi (No paid API)", hi: "AI द्वारा मंडी भाव अनुमान, तुलना व परिवहन खर्च", mr: "AI आधारित बाजारभाव अंदाज, तुलना व वाहतूक खर्च" },
+        id: "farmer-community",
+        href: "/community",
+        icon: Users,
+        title: { en: "Farmer Community & Experts", hi: "किसान समुदाय व विशेषज्ञ मंच", mr: "शेतकरी समुदाय व तज्ज्ञ सल्ला" },
+        desc: { en: "Channels to ask experts & discuss crop problems", hi: "कृषि विशेषज्ञों से सवाल, फोटो व स्थानीय चर्चा", mr: "कृषी तज्ज्ञांना प्रश्न व शेती चर्चा गट" },
+      },
+      {
+        id: "crop-insurance",
+        href: "/insurance",
+        icon: ShieldCheck,
+        title: { en: "Crop Insurance & Claims", hi: "फसल बीमा व क्लेम सहायक", mr: "पीक विमा व नुकसान भरपाई" },
+        desc: { en: "Store policies, loss calculator & damage photos", hi: "बीमा पॉलिसी, नुकसान गणना व क्लेम ट्रैकर", mr: "विमा पॉलिसी, नुकसान अंदाज व दावा ट्रॅकर" },
       },
       {
         id: "learning-hub",
         href: "/learning",
         icon: GraduationCap,
-        title: { en: "Agriculture Learning Hub", hi: "कृषि लर्निंग हब", mr: "शेतीसूत्र लर्निंग हब" },
-        desc: { en: "25 voice-guided farming courses", hi: "25 आवाज़-सहायक कृषि पाठ्यक्रम", mr: "२५ मराठी-हिंदी कृषी अभ्यासक्रम" },
+        title: { en: "University, 12 Planting & Playbooks", hi: "कृषि विश्वविद्यालय, 12 रोपण व गाइड", mr: "कृषी विद्यापीठ, १२ लागवड व पीक गाइड" },
+        desc: { en: "Courses, 12 planting techniques & 12 playbooks in one", hi: "25 कोर्स, 12 रोपण विधियाँ व 12 फसल गाइड एक जगह", mr: "२५ अभ्यासक्रम, १२ लागवड पद्धती व १२ पीक मार्गदर्शिका" },
+      },
+      {
+        id: "mandi-rates",
+        href: "/marketplace",
+        icon: ShoppingBag,
+        title: { en: "AI Mandi Price Check", hi: "AI मंडी भाव जाँच", mr: "AI बाजारभाव तपासणी" },
+        desc: { en: "AI APMC rates, transport & best mandi comparison", hi: "AI मंडी भाव अनुमान, तुलना व परिवहन खर्च", mr: "AI बाजारभाव अंदाज, तुलना व वाहतूक खर्च" },
       },
       {
         id: "govt-schemes",
         href: "/schemes",
         icon: Landmark,
-        title: { en: "Government Schemes", hi: "सरकारी योजनाएँ", mr: "सरकारी योजना" },
-        desc: { en: "PM-KISAN, PMFBY insurance & subsidies", hi: "पीएम-किसान, बीमा व सब्सिडी अलर्ट", mr: "पीएम-किसान, पीक विमा व अनुदान" },
+        title: { en: "Government Schemes & Vault", hi: "सरकारी योजनाएँ व दस्तावेज़", mr: "सरकारी योजना व कागदपत्रे" },
+        desc: { en: "PM-KISAN, subsidies & 1-tap OCR doc vault", hi: "पीएम-किसान, सब्सिडी व दस्तावेज़ वॉल्ट", mr: "पीएम-किसान, अनुदान व कागदपत्रे व्हॉल्ट" },
       },
     ],
   },
