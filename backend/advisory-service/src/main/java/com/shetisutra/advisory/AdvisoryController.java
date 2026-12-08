@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -122,6 +123,29 @@ public class AdvisoryController {
     return advisory.compareSoilTests(baseId, latestId);
   }
 
+  @GetMapping("/community/channels")
+  public List<Map<String, Object>> communityChannels(
+      @RequestParam(defaultValue = "false") boolean includeArchived) {
+    return advisory.listCommunityChannels(includeArchived);
+  }
+
+  @PostMapping("/community/channels")
+  public Map<String, Object> createCommunityChannel(@RequestBody CommunityChannelRequest req) {
+    return advisory.createCommunityChannel(req);
+  }
+
+  @PatchMapping("/community/channels/{slug}")
+  public Map<String, Object> updateCommunityChannel(
+      @PathVariable String slug,
+      @RequestBody CommunityChannelUpdateRequest req) {
+    return advisory.updateCommunityChannel(slug, req);
+  }
+
+  @DeleteMapping("/community/channels/{slug}")
+  public Map<String, Object> deleteCommunityChannel(@PathVariable String slug) {
+    return advisory.deleteCommunityChannel(slug);
+  }
+
   @GetMapping("/community/posts")
   public List<Map<String, Object>> communityPosts(
       @RequestParam(required = false) String channel,
@@ -138,6 +162,11 @@ public class AdvisoryController {
   @PostMapping("/community/posts/{id}/replies")
   public Map<String, Object> replyCommunityPost(@PathVariable long id, @RequestBody CommunityReplyRequest req) {
     return advisory.addCommunityReply(id, req);
+  }
+
+  @DeleteMapping("/community/posts/{postId}/replies/{replyId}")
+  public Map<String, Object> deleteCommunityReply(@PathVariable long postId, @PathVariable long replyId) {
+    return advisory.deleteCommunityReply(postId, replyId);
   }
 
   @PostMapping("/community/posts/{id}/upvote")
@@ -216,6 +245,10 @@ public class AdvisoryController {
   public record SoilTestRequest(
       String crop, Double ph, Double ec, Double organicCarbon, Double nitrogen, Double phosphorus, Double potassium,
       String labName, String sampleCode, String fileName, String previewDataUrl, Boolean verifiedByFarmer) {}
+  public record CommunityChannelRequest(
+      String name, String description, String category, Boolean pinned) {}
+  public record CommunityChannelUpdateRequest(
+      String name, String description, String category, Boolean pinned, Boolean locked, Boolean archived) {}
   public record CommunityPostRequest(
       String channel, String authorName, String district, String crop, String title, String content, String imageDataUrl) {}
   public record CommunityReplyRequest(String authorName, String content, Boolean asExpert) {}

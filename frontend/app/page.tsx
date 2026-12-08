@@ -6,7 +6,6 @@ import {
   Sprout,
   CloudSun,
   Droplets,
-  IndianRupee,
   Bell,
   FileText,
   ArrowUpRight,
@@ -29,6 +28,8 @@ import { saveSnapshot } from "@/lib/offline";
 import { FarmInputPlanner } from "@/components/FarmInputPlanner";
 import { FarmCharts } from "@/components/FarmCharts";
 import { SeedToHarvestHero } from "@/components/SeedToHarvestHero";
+import { PageLoadingView } from "@/components/ui/loading-animation";
+import { motion } from "framer-motion";
 
 interface OverviewData {
   hasData?: boolean;
@@ -110,7 +111,7 @@ const DAILY_TIPS: L10n[] = [
 ];
 
 export default function DashboardPage() {
-  const { farmer, token, lang, refreshProfile, refreshPending } = useAuth();
+  const { farmer, token, lang, refreshProfile, refreshPending, ready } = useAuth();
   const [analytics, setAnalytics] = useState<OverviewData | null>(null);
   const [finance, setFinance] = useState<FinanceSummary | null>(null);
   const [weather, setWeather] = useState<WeatherSummary | null>(null);
@@ -298,10 +299,21 @@ export default function DashboardPage() {
   const todayStr = new Date().toISOString().slice(0, 10);
   const todaysTasks = tasks.filter((t) => t.dueDate <= todayStr);
 
+  if (!ready) {
+    return <PageLoadingView label="Loading ShetiSutra Farm Intelligence..." />;
+  }
+
   return (
     <div className="space-y-5">
       {/* 1. Real-App Command Hero with Live Readiness Telemetry & Interactive Pulse Widget */}
-      <section className="relative overflow-hidden rounded-md border border-[#164028] bg-black p-5 text-white shadow-xl sm:p-8">
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4 }}
+        data-scroll
+        data-scroll-speed="0.02"
+        className="relative overflow-hidden rounded-md border border-[#164028] bg-black p-5 text-white shadow-xl sm:p-8"
+      >
         <img
           src="/images/hero-farm.jpg"
           alt="Lush green Maharashtra agriculture field"
@@ -500,62 +512,22 @@ export default function DashboardPage() {
         <div className="relative z-10">
           <SeedToHarvestHero crop={quickCrop} lang={lang} />
         </div>
-      </section>
+      </motion.section>
 
-      {/* 2. Live Farm Telemetry & AI Summary */}
-      <section className="space-y-4">
-        <div className="flex flex-col gap-4">
-          {/* Clean Live Farm Readouts */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="card flex items-center gap-2.5 p-3.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-[#A5F02F] text-[#050805]">
-                <Droplets className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-[#4b6352] dark:text-[#A7B9AC]">
-                  {pickL10n({ en: "Water Plan", hi: "सिंचाई", mr: "पाणी" }, lang)}
-                </div>
-                <div className="truncate text-sm font-bold text-[#0D2414] dark:text-white">
-                  {irrPlan?.litersPerIrrigation ? `${irrPlan.litersPerIrrigation.toLocaleString()} L` : "Auto"}
-                </div>
-              </div>
-            </div>
+      {/* 2. Smart Seed Rate, 50kg Bag & Companion Bio-Shield Calculator */}
+      <motion.section
+        initial={{ opacity: 0, y: 14 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.35 }}
+        data-scroll
+        data-scroll-speed="0.03"
+        className="space-y-4"
+      >
+        <FarmInputPlanner lang={lang} initialCrop={quickCrop} initialAcres={quickAcres} />
+      </motion.section>
 
-            <div className="card flex items-center gap-2.5 p-3.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-[#A5F02F] text-[#050805]">
-                <CloudSun className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-[#4b6352] dark:text-[#A7B9AC]">
-                  {pickL10n({ en: "Temp", hi: "तापमान", mr: "तापमान" }, lang)}
-                </div>
-                <div className="truncate text-sm font-bold text-[#0D2414] dark:text-white">
-                  {weather?.current?.tempC != null ? `${weather.current.tempC}°C` : "GPS Live"}
-                </div>
-              </div>
-            </div>
-
-            <div className="card flex items-center gap-2.5 p-3.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-[#eef6f0] text-[#15803d] dark:bg-[#143B25] dark:text-[#A5F02F]">
-                <IndianRupee className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-[#4b6352] dark:text-[#A7B9AC]">
-                  {pickL10n({ en: "Net Profit", hi: "मुनाफा", mr: "नफा" }, lang)}
-                </div>
-                <div className="truncate text-sm font-bold text-[#15803d] dark:text-[#A5F02F]">
-                  {finance?.hasData ? `₹${(finance.profit ?? 0).toLocaleString()}` : "₹0"}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Brand-New Seed Rate, 50kg Bag & Companion Bio-Shield Calculator */}
-          <FarmInputPlanner lang={lang} initialCrop={quickCrop} initialAcres={quickAcres} />
-        </div>
-      </section>
-
-      {/* 3. Fresh Visual Analytics Studio (Area, Pie & Bar Charts) */}
+      {/* 3. Fresh Visual Analytics Studio (6 Interactive Charts) */}
       <FarmCharts
         weatherDays={weather?.days}
         irrigationSchedule={irrPlan?.schedule}
@@ -563,6 +535,8 @@ export default function DashboardPage() {
         expense={finance?.expense}
         profit={finance?.profit}
         byCategory={finance?.byCategory}
+        healthScore={analytics?.healthScore}
+        loading={autoSyncing || aiLoading}
         lang={lang}
       />
     </div>

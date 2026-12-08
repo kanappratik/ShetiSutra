@@ -18,6 +18,8 @@ import {
   ArrowUpRight,
   Bell,
   UserCheck,
+  User,
+  ChevronDown,
   Cpu,
   ShieldCheck,
 } from "lucide-react";
@@ -27,6 +29,15 @@ import { Lang, pickL10n, UI_TEXT } from "@/lib/i18n";
 import { KrishiChatbot } from "./KrishiChatbot";
 import { VoiceAssistant } from "./VoiceAssistant";
 import { MoreToolsModal } from "./MoreToolsModal";
+import { LocomotiveMotionProvider } from "./LocomotiveMotionProvider";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import "@/src/firebase/firebase";
 
 const PRIMARY_NAV = [
@@ -145,7 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               onClick={() => setMoreOpen(true)}
               className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-all ${
-                (!isPrimary && pathname !== "/ai" && pathname !== "/profile") || moreOpen
+                (!isPrimary && pathname !== "/ai" && pathname !== "/profile" && pathname !== "/community" && pathname !== "/admin") || moreOpen
                   ? "bg-[#A5F02F] text-[#000000] shadow-sm"
                   : "text-[#2c4734] hover:bg-white/60 hover:text-[#0D2414] dark:text-[#C4D6CA] dark:hover:bg-[#0e1911] dark:hover:text-white"
               }`}
@@ -312,47 +323,77 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </select>
 
             {adminSession ? (
-              <div className="flex items-center gap-1">
-                <Link
-                  href="/admin"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#19C765]/50 bg-white px-2.5 text-xs font-bold text-[#0D2414] hover:border-[#A5F02F] dark:bg-[#070B08] dark:text-[#A5F02F]"
-                  title="Admin Console"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#19C765]" />
-                  <span className="hidden xl:inline">{adminSession.name.split(" ")[0]}</span>
-                </Link>
-                <button
-                  onClick={() => {
-                    logoutAdmin();
-                    router.push("/login");
-                  }}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#c3d9c9] bg-white text-[#0D2414] hover:border-rose-500 dark:border-[#164028] dark:bg-[#070B08] dark:text-[#C4D6CA]"
-                  title="Sign out"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#19C765]/50 bg-white px-2.5 text-xs font-bold text-[#0D2414] transition hover:border-[#A5F02F] dark:bg-[#070B08] dark:text-[#A5F02F]"
+                    title="Admin Account Menu"
+                    aria-label="Account menu"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#19C765]" />
+                    <span className="hidden sm:inline">{adminSession.name.split(" ")[0]}</span>
+                    <ChevronDown className="h-3 w-3 opacity-75" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuLabel className="flex flex-col gap-0.5">
+                    <span className="text-xs font-extrabold text-[#0D2414] dark:text-white">{adminSession.name}</span>
+                    <span className="text-[10px] font-semibold text-[#19C765]">Admin Account</span>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => router.push("/profile")}>
+                    <User className="h-3.5 w-3.5 text-[#19C765]" />
+                    <span>{pickL10n({ en: "View Profile", hi: "प्रोफ़ाइल देखें", mr: "प्रोफाइल पहा" }, lang)}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      logoutAdmin();
+                      router.push("/login");
+                    }}
+                    className="text-rose-600 focus:text-rose-500 dark:text-rose-400"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>{pickL10n({ en: "Log out", hi: "लॉग आउट", mr: "लॉग आऊट" }, lang)}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : farmer ? (
-              <div className="flex items-center gap-1">
-                <Link
-                  href="/profile"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#c3d9c9] bg-white px-2.5 text-xs font-semibold text-[#0D2414] hover:border-[#19C765] dark:border-[#164028] dark:bg-[#070B08] dark:text-white"
-                  title="Farmer Profile & Alerts"
-                >
-                  <UserCheck className="h-3.5 w-3.5 text-[#19C765]" />
-                  <span className="hidden xl:inline">{farmer.name.split(" ")[0]}</span>
-                </Link>
-                <button
-                  onClick={() => {
-                    logout();
-                    router.push("/login");
-                  }}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#c3d9c9] bg-white text-[#0D2414] hover:border-rose-500 dark:border-[#164028] dark:bg-[#070B08] dark:text-[#C4D6CA]"
-                  title="Sign out"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#c3d9c9] bg-white px-2.5 text-xs font-semibold text-[#0D2414] transition hover:border-[#19C765] dark:border-[#164028] dark:bg-[#070B08] dark:text-white"
+                    title="Farmer Account Menu"
+                    aria-label="Account menu"
+                  >
+                    <UserCheck className="h-3.5 w-3.5 text-[#19C765]" />
+                    <span className="hidden sm:inline">{farmer.name.split(" ")[0]}</span>
+                    <ChevronDown className="h-3 w-3 opacity-75" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuLabel className="flex flex-col gap-0.5">
+                    <span className="text-xs font-extrabold text-[#0D2414] dark:text-white">{farmer.name}</span>
+                    <span className="text-[10px] font-semibold text-[#789582]">{farmer.district || "ShetiSutra Farmer"}</span>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => router.push("/profile")}>
+                    <User className="h-3.5 w-3.5 text-[#19C765]" />
+                    <span>{pickL10n({ en: "View Profile", hi: "प्रोफ़ाइल देखें", mr: "प्रोफाइल पहा" }, lang)}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      logout();
+                      router.push("/login");
+                    }}
+                    className="text-rose-600 focus:text-rose-500 dark:text-rose-400"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>{pickL10n({ en: "Log out", hi: "लॉग आउट", mr: "लॉग आऊट" }, lang)}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : (
               <Link
                 href="/login"
@@ -368,7 +409,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <MoreToolsModal open={moreOpen} onClose={() => setMoreOpen(false)} lang={lang} />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4">{children}</main>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4">
+        <LocomotiveMotionProvider>{children}</LocomotiveMotionProvider>
+      </main>
 
       {/* Mobile Bottom Navigation */}
       <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-[#c8ded0] bg-white lg:hidden dark:border-[#164028] dark:bg-[#000000]">

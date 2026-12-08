@@ -28,6 +28,7 @@ public class AdvisoryService {
   private final FarmTaskRepository tasks;
   private final SoilTestRepository soilTests;
   private final LearningProgressRepository learningProgress;
+  private final CommunityChannelRepository communityChannels;
   private final CommunityPostRepository communityPosts;
   private final CommunityReplyRepository communityReplies;
   private final DirectMessageRepository directMessages;
@@ -39,6 +40,7 @@ public class AdvisoryService {
       FarmTaskRepository tasks,
       SoilTestRepository soilTests,
       LearningProgressRepository learningProgress,
+      CommunityChannelRepository communityChannels,
       CommunityPostRepository communityPosts,
       CommunityReplyRepository communityReplies,
       DirectMessageRepository directMessages,
@@ -48,6 +50,7 @@ public class AdvisoryService {
     this.tasks = tasks;
     this.soilTests = soilTests;
     this.learningProgress = learningProgress;
+    this.communityChannels = communityChannels;
     this.communityPosts = communityPosts;
     this.communityReplies = communityReplies;
     this.directMessages = directMessages;
@@ -414,7 +417,149 @@ public class AdvisoryService {
 
   // ---- Farmer Community & Expert Connect (Discord-style Channels) ----
 
+  public List<Map<String, Object>> listCommunityChannels(boolean includeArchived) {
+    seedDefaultChannelsIfEmpty();
+    seedInitialCommunityIfEmpty();
+    boolean showAll = includeArchived && CurrentUser.isAdmin();
+    List<CommunityChannel> rows = showAll
+        ? communityChannels.findAllByOrderByPinnedDescIdAsc()
+        : communityChannels.findByArchivedFalseOrderByPinnedDescIdAsc();
+    return rows.stream().map(this::channelView).toList();
+  }
+
+  public Map<String, Object> createCommunityChannel(AdvisoryController.CommunityChannelRequest req) {
+    long uid = CurrentUser.id();
+    seedDefaultChannelsIfEmpty();
+    if (req.name() == null || req.name().isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Community name is required.");
+    }
+    String rawName = req.name().trim();
+    if (rawName.length() > 75) rawName = rawName.substring(0, 75);
+
+    String baseSlug = rawName.toLowerCase()
+        .replaceAll("[^a-z0-9]+", "-")
+        .replaceAll("^-+|-+$", "");
+    if (baseSlug.isBlank()) {
+      baseSlug = "community-" + (System.currentTimeMillis() % 100000);
+    }
+    if (baseSlug.length() > 54) {
+      baseSlug = baseSlug.substring(0, 54);
+    }
+    String slug = baseSlug;
+    int suffix = 2;
+    while (communityChannels.existsBySlug(slug)) {
+      slug = baseSlug + "-" + suffix++;
+    }
+
+    String jwtName = CurrentUser.claims().get("name") != null
+        ? CurrentUser.claims().get("name").toString()
+        : (CurrentUser.isAdmin() ? "Admin" : "Farmer");
+
+    CommunityChannel ch = new CommunityChannel();
+    ch.setSlug(slug);
+    ch.setName(rawName);
+    ch.setDescription(blankOrNull(req.description(), 230) != null
+        ? blankOrNull(req.description(), 230)
+        : "Farmer discussion & crop support community");
+    ch.setCategory(blankOrNull(req.category(), 45) != null
+        ? blankOrNull(req.category(), 45).toLowerCase()
+        : "general");
+    ch.setCreatedById(uid);
+    ch.setCreatedByName(jwtName);
+    ch.setCreatedByRole(CurrentUser.isAdmin() ? "admin" : "farmer");
+    ch.setPinned(CurrentUser.isAdmin() && Boolean.TRUE.equals(req.pinned()));
+    ch.setLocked(false);
+    ch.setArchived(false);
+    return channelView(communityChannels.save(ch));
+  }
+
+  public Map<String, Object> updateCommunityChannel(String slug, AdvisoryController.CommunityChannelUpdateRequest req) {
+    if (!CurrentUser.isAdmin()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Admin authentication required to manage communities.");
+    }
+    seedDefaultChannelsIfEmpty();
+    CommunityChannel ch = communityChannels.findBySlug(slug.trim().toLowerCase())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Community channel not found."));
+    if (req.name() != null && !req.name().isBlank()) {
+      ch.setName(blankOrNull(req.name(), 75));
+    }
+    if (req.description() != null && !req.description().isBlank()) {
+      ch.setDescription(blankOrNull(req.description(), 230));
+    }
+    if (req.category() != null && !req.category().isBlank()) {
+      ch.setCategory(blankOrNull(req.category(), 45).toLowerCase());
+    }
+    if (req.pinned() != null) ch.setPinned(req.pinned());
+    if (req.locked() != null) ch.setLocked(req.locked());
+    if (req.archived() != null) ch.setArchived(req.archived());
+    return channelView(communityChannels.save(ch));
+  }
+
+  @Transactional
+  public Map<String, Object> deleteCommunityChannel(String slug) {
+    long uid = CurrentUser.id();
+    seedDefaultChannelsIfEmpty();
+    String cleanSlug = slug.trim().toLowerCase();
+    CommunityChannel ch = communityChannels.findBySlug(cleanSlug)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Community channel not found."));
+    boolean isCreatorFarmer = !CurrentUser.isAdmin()
+        && "farmer".equals(ch.getCreatedByRole())
+        && ch.getCreatedById().equals(uid);
+    if (!CurrentUser.isAdmin() && !isCreatorFarmer) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only Admin or the creator can remove this community.");
+    }
+    List<CommunityPost> channelPosts = communityPosts.findByChannel(cleanSlug);
+    for (CommunityPost p : channelPosts) {
+      communityReplies.deleteByPostId(p.getId());
+    }
+    communityPosts.deleteAll(channelPosts);
+    communityChannels.delete(ch);
+    return Map.of("deleted", true, "slug", cleanSlug, "removedPosts", channelPosts.size());
+  }
+
+  private Map<String, Object> channelView(CommunityChannel ch) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("id", ch.getId());
+    m.put("slug", ch.getSlug());
+    m.put("name", ch.getName());
+    m.put("description", ch.getDescription());
+    m.put("category", ch.getCategory());
+    m.put("createdById", ch.getCreatedById());
+    m.put("createdByName", ch.getCreatedByName());
+    m.put("createdByRole", ch.getCreatedByRole());
+    m.put("pinned", ch.isPinned());
+    m.put("locked", ch.isLocked());
+    m.put("archived", ch.isArchived());
+    m.put("postCount", communityPosts.countByChannel(ch.getSlug()));
+    m.put("createdAt", ch.getCreatedAt().toString());
+    return m;
+  }
+
+  private void seedDefaultChannelsIfEmpty() {
+    if (communityChannels.count() > 0) return;
+    Object[][] defaults = {
+      {"ask-experts", "ask-agri-experts", "Direct Q&A with agronomists", "expert-qa", true},
+      {"crop-problems", "crop-problems", "Upload pest & leaf symptoms", "crop-help", true},
+      {"general-farming", "general-farming", "Share harvest & farm tips", "general", false},
+      {"local-district", "local-district-talk", "District weather & mandi chat", "regional", false},
+      {"natural-organic", "natural-and-organic", "Jeevamrit & bio-inputs", "organic", false}
+    };
+    for (Object[] d : defaults) {
+      CommunityChannel ch = new CommunityChannel();
+      ch.setSlug((String) d[0]);
+      ch.setName((String) d[1]);
+      ch.setDescription((String) d[2]);
+      ch.setCategory((String) d[3]);
+      ch.setCreatedById(0L);
+      ch.setCreatedByName("ShetiSutra Desk");
+      ch.setCreatedByRole("admin");
+      ch.setPinned((Boolean) d[4]);
+      communityChannels.save(ch);
+    }
+  }
+
   public List<Map<String, Object>> listCommunityPosts(String channel, String district, String query) {
+    seedDefaultChannelsIfEmpty();
     seedInitialCommunityIfEmpty();
     List<CommunityPost> raw = (channel != null && !channel.isBlank() && !"all".equalsIgnoreCase(channel))
         ? communityPosts.findTop50ByChannelOrderByCreatedAtDesc(channel.trim().toLowerCase())
@@ -442,9 +587,15 @@ public class AdvisoryService {
     if (req.title() == null || req.title().isBlank() || req.content() == null || req.content().isBlank()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Post title and description are required.");
     }
-    String channel = blankOrNull(req.channel(), 45);
+    String channel = blankOrNull(req.channel(), 60);
     if (channel == null) channel = "general-farming";
     channel = channel.toLowerCase();
+
+    seedDefaultChannelsIfEmpty();
+    CommunityChannel targetCh = communityChannels.findBySlug(channel).orElse(null);
+    if (targetCh != null && targetCh.isLocked() && !CurrentUser.isAdmin()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This community channel is locked by Admin for posting.");
+    }
 
     String jwtName = CurrentUser.claims().get("name") != null ? CurrentUser.claims().get("name").toString() : "Farmer";
     String authorName = blankOrNull(req.authorName(), 95);
@@ -539,6 +690,21 @@ public class AdvisoryService {
     communityReplies.deleteByPostId(postId);
     communityPosts.delete(post);
     return Map.of("deleted", true, "id", postId);
+  }
+
+  @Transactional
+  public Map<String, Object> deleteCommunityReply(long postId, long replyId) {
+    long uid = CurrentUser.id();
+    CommunityReply reply = communityReplies.findById(replyId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Reply not found"));
+    if (!reply.getPostId().equals(postId)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Reply does not belong to this post");
+    }
+    if (!reply.getAuthorId().equals(uid) && !CurrentUser.isAdmin()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only author or Admin can remove this reply");
+    }
+    communityReplies.delete(reply);
+    return Map.of("deleted", true, "id", replyId);
   }
 
   private Map<String, Object> communityPostView(CommunityPost p) {

@@ -15,7 +15,7 @@ public class CommunityPost {
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
 
-  @Column(nullable = false, length = 48)
+  @Column(nullable = false, length = 64)
   private String channel = "general-farming";
 
   @Column(nullable = false)

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, CheckCircle2, FileText, LocateFixed, Mail, Save, ShieldCheck, Trash2, UserCheck } from "lucide-react";
+import { LoadingSpinner } from "@/components/ui/loading-animation";
 import { apiRequest, FarmerDoc } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { CROPS, Lang, pickL10n } from "@/lib/i18n";
@@ -19,7 +20,7 @@ interface NotifRow {
 }
 
 export default function ProfilePage() {
-  const { farmer, token, lang, refreshProfile } = useAuth();
+  const { farmer, token, adminSession, lang, refreshProfile, ready } = useAuth();
   const [name, setName] = useState(farmer?.name || "");
   const [email, setEmail] = useState(farmer?.email || "");
   const [language, setLanguage] = useState<Lang>(farmer?.language || lang);
@@ -154,6 +155,57 @@ export default function ProfilePage() {
       setSaving(false);
     }
   };
+
+  if (!ready) {
+    return <LoadingSpinner label="Loading profile..." />;
+  }
+
+  if (!token && adminSession) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 py-4">
+        <div className="card space-y-4 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#A5F02F] text-black shadow">
+                <ShieldCheck className="h-6 w-6" />
+              </div>
+              <div>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#19C765]">
+                  ShetiSutra Admin Profile • ID #{adminSession.id}
+                </span>
+                <h1 className="text-xl font-extrabold text-[#0D2414] dark:text-white">
+                  {adminSession.name}
+                </h1>
+              </div>
+            </div>
+            <Link href="/admin" className="btn-lime min-h-0 px-4 py-2 text-xs">
+              Open Admin Console
+            </Link>
+          </div>
+          <div className="grid gap-3 text-xs sm:grid-cols-2">
+            <div className="rounded-md border border-[#c8ded0] bg-[#f4f8f5] p-3 dark:border-[#164028] dark:bg-[#050805]">
+              <div className="text-[10px] font-bold uppercase text-[#789582]">Admin Login ID</div>
+              <div className="mt-1 font-bold text-[#0D2414] dark:text-white">{adminSession.email}</div>
+            </div>
+            <div className="rounded-md border border-[#c8ded0] bg-[#f4f8f5] p-3 dark:border-[#164028] dark:bg-[#050805]">
+              <div className="text-[10px] font-bold uppercase text-[#789582]">Audit Alert Inbox</div>
+              <div className="mt-1 font-bold text-[#15803d] dark:text-[#A5F02F]">
+                {adminSession.notificationEmail || "System Configured Inbox"}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Link href="/admin" className="btn-secondary min-h-0 px-4 py-2 text-xs">
+              Manage Users &amp; Communities
+            </Link>
+            <Link href="/community" className="btn-secondary min-h-0 px-4 py-2 text-xs">
+              Open Community Hub
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!token) {
     return (

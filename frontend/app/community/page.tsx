@@ -2,22 +2,38 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import {
   Camera,
   CheckCircle2,
   Hash,
+  Lock,
   MessageCircle,
+  Pin,
+  Plus,
   Search,
   Send,
   ShieldCheck,
   ThumbsUp,
   Trash2,
+  Unlock,
   UserCheck,
   Users,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { CROPS, pickL10n } from "@/lib/i18n";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { LoadingSpinner } from "@/components/ui/loading-animation";
 
 interface ReplyItem {
   id: number;
@@ -48,6 +64,21 @@ interface CommunityPost {
   createdAt: string;
 }
 
+interface CommunityChannel {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  category: string;
+  createdById: number;
+  createdByName: string;
+  createdByRole: string;
+  pinned: boolean;
+  locked: boolean;
+  archived: boolean;
+  postCount: number;
+}
+
 interface DirectoryUser {
   id: number;
   name: string;
@@ -66,12 +97,21 @@ interface DirectMsg {
   createdAt: string;
 }
 
-const CHANNELS = [
-  { id: "ask-experts", label: "ask-agri-experts", desc: "Direct Q&A with agronomists" },
-  { id: "crop-problems", label: "crop-problems", desc: "Upload pest & leaf symptoms" },
-  { id: "general-farming", label: "general-farming", desc: "Share harvest & farm tips" },
-  { id: "local-district", label: "local-district-talk", desc: "District weather & mandi chat" },
-  { id: "natural-organic", label: "natural-and-organic", desc: "Jeevamrit & bio-inputs" },
+const FALLBACK_CHANNELS: CommunityChannel[] = [
+  { id: 1, slug: "ask-experts", name: "ask-agri-experts", description: "Direct Q&A with agronomists", category: "expert-qa", createdById: 0, createdByName: "ShetiSutra Desk", createdByRole: "admin", pinned: true, locked: false, archived: false, postCount: 0 },
+  { id: 2, slug: "crop-problems", name: "crop-problems", description: "Upload pest & leaf symptoms", category: "crop-help", createdById: 0, createdByName: "ShetiSutra Desk", createdByRole: "admin", pinned: true, locked: false, archived: false, postCount: 0 },
+  { id: 3, slug: "general-farming", name: "general-farming", description: "Share harvest & farm tips", category: "general", createdById: 0, createdByName: "ShetiSutra Desk", createdByRole: "admin", pinned: false, locked: false, archived: false, postCount: 0 },
+  { id: 4, slug: "local-district", name: "local-district-talk", description: "District weather & mandi chat", category: "regional", createdById: 0, createdByName: "ShetiSutra Desk", createdByRole: "admin", pinned: false, locked: false, archived: false, postCount: 0 },
+  { id: 5, slug: "natural-organic", name: "natural-and-organic", description: "Jeevamrit & bio-inputs", category: "organic", createdById: 0, createdByName: "ShetiSutra Desk", createdByRole: "admin", pinned: false, locked: false, archived: false, postCount: 0 },
+];
+
+const CATEGORIES = [
+  { id: "general", label: "General Farming" },
+  { id: "crop-help", label: "Crop Problems & Pests" },
+  { id: "regional", label: "District & Mandi" },
+  { id: "organic", label: "Organic / Natural" },
+  { id: "irrigation", label: "Water & Drip" },
+  { id: "expert-qa", label: "Expert Q&A" },
 ];
 
 async function compressPhoto(file: File): Promise<string | null> {
@@ -113,15 +153,27 @@ function initials(name?: string | null): string {
 }
 
 export default function FarmerCommunityPage() {
-  const { farmer, token, adminSession, lang } = useAuth();
+  const { farmer, token, adminSession, adminToken, lang, ready } = useAuth();
+  const isSignedIn = Boolean(token || adminSession);
+  const isAdmin = Boolean(adminSession && adminToken);
   const myId = adminSession ? adminSession.id : (farmer?.id ?? null);
   const myName = adminSession?.name || farmer?.name || "Farmer";
 
-  // Discord view mode: Channel chat OR Person-to-Person 1-on-1 DM
+  // Channels + Discord view mode
+  const [channels, setChannels] = useState<CommunityChannel[]>(FALLBACK_CHANNELS);
   const [viewMode, setViewMode] = useState<"channel" | "dm">("channel");
   const [channel, setChannel] = useState("ask-experts");
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [loadingPosts, setLoadingPosts] = useState(false);
   const [search, setSearch] = useState("");
+
+  // Create Community Modal State (User + Admin)
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newCategory, setNewCategory] = useState("general");
+  const [newDesc, setNewDesc] = useState("");
+  const [newPinned, setNewPinned] = useState(false);
+  const [creatingCh, setCreatingCh] = useState(false);
 
   // Person-to-Person DM states
   const [members, setMembers] = useState<DirectoryUser[]>([]);
@@ -137,6 +189,7 @@ export default function FarmerCommunityPage() {
   const [replyText, setReplyText] = useState<Record<number, string>>({});
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -147,9 +200,9 @@ export default function FarmerCommunityPage() {
     const qCrop = p.get("crop");
     const qTitle = p.get("title");
     const qNotes = p.get("notes");
-    if (qCh && CHANNELS.some((c) => c.id === qCh)) {
+    if (qCh) {
       setViewMode("channel");
-      setChannel(qCh);
+      setChannel(qCh.toLowerCase());
     }
     if (qCrop) setComposerCrop(qCrop);
     if (qTitle || qNotes) {
@@ -157,67 +210,164 @@ export default function FarmerCommunityPage() {
     }
   }, []);
 
+  const loadChannels = async () => {
+    if (!isSignedIn) return;
+    try {
+      const list = await apiRequest<CommunityChannel[]>("/api/advisory/community/channels");
+      if (Array.isArray(list) && list.length > 0) {
+        setChannels(list);
+        if (!list.some((c) => c.slug === channel)) {
+          setChannel(list[0].slug);
+        }
+      }
+    } catch {
+      // keep fallback channels when offline
+    }
+  };
+
   const loadDirectory = async () => {
-    if (!token && !adminSession) return;
+    if (!isSignedIn) return;
     try {
       const list = await apiRequest<DirectoryUser[]>("/api/auth/users/directory");
-      const others = (list || []).filter((u) => u.id !== myId);
+      const others = (list || []).filter((u) => (isAdmin ? true : u.id !== farmer?.id));
       setMembers(others);
     } catch {
       // ignore if signed out
     }
   };
 
-  const loadChannelPosts = async () => {
+  const loadChannelPosts = async (showLoader = false) => {
+    if (!isSignedIn) return;
+    if (showLoader) setLoadingPosts(true);
     try {
       const qs = new URLSearchParams({ channel });
       if (search.trim()) qs.set("q", search.trim());
       const rows = await apiRequest<CommunityPost[]>(`/api/advisory/community/posts?${qs.toString()}`);
-      // Chronological order like Discord (oldest top, newest bottom)
       setPosts([...(rows || [])].reverse());
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load channel messages.");
+    } finally {
+      if (showLoader) setLoadingPosts(false);
     }
   };
 
-  const loadDmThread = async (peerId: number) => {
-    if (!token && !adminSession) return;
+  const loadDmThread = async (peerId: number, showLoader = false) => {
+    if (!isSignedIn) return;
+    if (showLoader) setLoadingPosts(true);
     try {
       const msgs = await apiRequest<DirectMsg[]>(`/api/advisory/community/dm/${peerId}`);
       setDmThread(msgs || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load direct messages.");
+    } finally {
+      if (showLoader) setLoadingPosts(false);
     }
   };
 
   useEffect(() => {
+    if (!ready) return;
+    loadChannels().catch(() => undefined);
     loadDirectory().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, adminSession, myId]);
+  }, [ready, token, adminSession, myId]);
 
   useEffect(() => {
+    if (!ready || !isSignedIn) return;
     if (viewMode === "channel") {
-      loadChannelPosts().catch(() => undefined);
+      loadChannelPosts(true).catch(() => undefined);
     } else if (activePeer) {
-      loadDmThread(activePeer.id).catch(() => undefined);
+      loadDmThread(activePeer.id, true).catch(() => undefined);
     }
     const timer = setInterval(() => {
       if (viewMode === "channel") {
-        loadChannelPosts().catch(() => undefined);
+        loadChannelPosts(false).catch(() => undefined);
       } else if (activePeer) {
-        loadDmThread(activePeer.id).catch(() => undefined);
+        loadDmThread(activePeer.id, false).catch(() => undefined);
       }
-    }, 4500);
+    }, 5000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, channel, activePeer?.id, search]);
+  }, [ready, isSignedIn, viewMode, channel, activePeer?.id, search]);
+
+  const handleCreateChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSignedIn) {
+      setError("Please sign in to create a community.");
+      return;
+    }
+    if (!newName.trim()) return;
+    setCreatingCh(true);
+    setError("");
+    setNotice("");
+    try {
+      const created = await apiRequest<CommunityChannel>("/api/advisory/community/channels", {
+        method: "POST",
+        body: JSON.stringify({
+          name: newName.trim(),
+          category: newCategory,
+          description: newDesc.trim() || "Farmer community discussion channel",
+          pinned: isAdmin ? newPinned : false,
+        }),
+      });
+      await loadChannels();
+      setChannel(created.slug);
+      setViewMode("channel");
+      setNewName("");
+      setNewDesc("");
+      setNewPinned(false);
+      setCreateOpen(false);
+      setNotice(`Community #${created.name} created!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create community.");
+    } finally {
+      setCreatingCh(false);
+    }
+  };
+
+  const toggleChannelLock = async (ch: CommunityChannel) => {
+    if (!isAdmin) return;
+    try {
+      await apiRequest(`/api/advisory/community/channels/${ch.slug}`, {
+        method: "PATCH",
+        body: JSON.stringify({ locked: !ch.locked }),
+      });
+      await loadChannels();
+      setNotice(`#${ch.name} ${ch.locked ? "unlocked" : "locked"} by Admin.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update channel lock.");
+    }
+  };
+
+  const toggleChannelPin = async (ch: CommunityChannel) => {
+    if (!isAdmin) return;
+    try {
+      await apiRequest(`/api/advisory/community/channels/${ch.slug}`, {
+        method: "PATCH",
+        body: JSON.stringify({ pinned: !ch.pinned }),
+      });
+      await loadChannels();
+      setNotice(`#${ch.name} ${ch.pinned ? "unpinned" : "pinned to top"}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to pin community.");
+    }
+  };
+
+  const removeChannel = async (ch: CommunityChannel) => {
+    try {
+      await apiRequest(`/api/advisory/community/channels/${ch.slug}`, { method: "DELETE" });
+      await loadChannels();
+      setNotice(`Community #${ch.name} removed.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove community.");
+    }
+  };
 
   const startDmWithAuthor = (peerId: number, peerName: string) => {
-    if (!token && !adminSession) {
+    if (!isSignedIn) {
       setError("Please sign in to start a direct chat.");
       return;
     }
-    if (peerId === 0 || peerId === myId) return;
+    if (peerId === 0 || (!isAdmin && peerId === myId)) return;
     const found = members.find((m) => m.id === peerId) || { id: peerId, name: peerName };
     setActivePeer(found);
     setViewMode("dm");
@@ -227,7 +377,7 @@ export default function FarmerCommunityPage() {
     e.preventDefault();
     const txt = composerText.trim();
     if (!txt && !composerPhoto) return;
-    if (!token && !adminSession) {
+    if (!isSignedIn) {
       setError("Please sign in to send messages.");
       return;
     }
@@ -275,11 +425,7 @@ export default function FarmerCommunityPage() {
 
   const sendThreadReply = async (postId: number) => {
     const txt = (replyText[postId] || "").trim();
-    if (!txt) return;
-    if (!token && !adminSession) {
-      setError("Please sign in to reply.");
-      return;
-    }
+    if (!txt || !isSignedIn) return;
     setReplyText((prev) => ({ ...prev, [postId]: "" }));
     try {
       await apiRequest(`/api/advisory/community/posts/${postId}/replies`, {
@@ -287,7 +433,7 @@ export default function FarmerCommunityPage() {
         body: JSON.stringify({
           authorName: myName,
           content: txt,
-          asExpert: Boolean(adminSession),
+          asExpert: isAdmin,
         }),
       });
       await loadChannelPosts();
@@ -298,6 +444,11 @@ export default function FarmerCommunityPage() {
 
   const deletePost = async (postId: number) => {
     await apiRequest(`/api/advisory/community/posts/${postId}`, { method: "DELETE" });
+    await loadChannelPosts();
+  };
+
+  const deleteReply = async (postId: number, replyId: number) => {
+    await apiRequest(`/api/advisory/community/posts/${postId}/replies/${replyId}`, { method: "DELETE" });
     await loadChannelPosts();
   };
 
@@ -314,61 +465,180 @@ export default function FarmerCommunityPage() {
         (m.district || "").toLowerCase().includes(memberSearch.toLowerCase())
   );
 
-  const activeChannelObj = CHANNELS.find((c) => c.id === channel) || CHANNELS[0];
+  const activeChannelObj = channels.find((c) => c.slug === channel) || channels[0] || FALLBACK_CHANNELS[0];
+
+  if (!ready) {
+    return <LoadingSpinner label="Opening ShetiSutra Community Hub..." />;
+  }
 
   return (
     <div className="space-y-3">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#19C765]">
-            <Users className="h-3.5 w-3.5" />
-            Discord-Style Channels &amp; Person-to-Person Direct Chat
-          </span>
-          <h1 className="text-xl font-extrabold text-[#0D2414] dark:text-white">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">
+              <Users className="h-3 w-3" />
+              Community Channels &amp; Direct Chat
+            </Badge>
+            {isAdmin && (
+              <Badge variant="default">
+                <ShieldCheck className="h-3 w-3" />
+                Admin Moderation Mode
+              </Badge>
+            )}
+          </div>
+          <h1 className="mt-1 text-xl font-extrabold text-[#0D2414] dark:text-white">
             ShetiSutra Community Hub
           </h1>
         </div>
-        {!token && !adminSession && (
-          <Link href="/login" className="btn-lime min-h-0 px-4 py-2 text-xs">
-            Sign In to Chat &amp; DM Farmers
-          </Link>
-        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {isSignedIn ? (
+            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm">
+                  <Plus className="h-3.5 w-3.5" />
+                  New Community
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Create a New Community Channel</DialogTitle>
+                  <DialogDescription>
+                    Farmers and Admins can start dedicated crop, district, or topic channels.
+                  </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={handleCreateChannel} className="mt-3 space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Community Name *</label>
+                    <input
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      placeholder="e.g. Nashik Grape Growers"
+                      required
+                      className="input text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Category</label>
+                    <select
+                      value={newCategory}
+                      onChange={(e) => setNewCategory(e.target.value)}
+                      className="input text-xs"
+                    >
+                      {CATEGORIES.map((cat) => (
+                        <option key={cat.id} value={cat.id}>{cat.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Topic Description</label>
+                    <input
+                      value={newDesc}
+                      onChange={(e) => setNewDesc(e.target.value)}
+                      placeholder="Short note on what farmers can share here..."
+                      className="input text-xs"
+                    />
+                  </div>
+                  {isAdmin && (
+                    <label className="flex items-center gap-2 text-xs font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={newPinned}
+                        onChange={(e) => setNewPinned(e.target.checked)}
+                      />
+                      Pin this community to the top of the channel list
+                    </label>
+                  )}
+                  <div className="flex justify-end gap-2 pt-2">
+                    <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={creatingCh || !newName.trim()}>
+                      {creatingCh ? "Creating..." : "Create Community"}
+                    </Button>
+                  </div>
+                </form>
+              </DialogContent>
+            </Dialog>
+          ) : (
+            <Link href="/login" className="btn-lime min-h-0 px-4 py-2 text-xs">
+              Sign In to Chat &amp; Create Community
+            </Link>
+          )}
+          {isAdmin && (
+            <Link href="/admin?tab=communities" className="btn-secondary min-h-0 px-3 py-1.5 text-xs">
+              Admin Community Manager
+            </Link>
+          )}
+        </div>
       </div>
 
       {error && (
-        <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs font-semibold text-rose-400">
+        <div className="rounded-md border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs font-semibold text-rose-400">
           {error}
         </div>
       )}
 
+      {notice && (
+        <div className="rounded-md border border-[#19C765]/50 bg-[#19C765]/10 p-2.5 text-xs font-semibold text-[#15803d] dark:text-[#A5F02F]">
+          {notice}
+        </div>
+      )}
+
       {/* Discord Workspace Container */}
-      <div className="grid overflow-hidden rounded-md border border-[#c8ded0] bg-white shadow-xl lg:grid-cols-12 dark:border-[#164028] dark:bg-[#050805]">
+      <div className="grid overflow-hidden rounded-lg border border-[#c8ded0] bg-white shadow-xl lg:grid-cols-12 dark:border-[#164028] dark:bg-[#050805]">
         {/* Left Server Rail: Channels + Direct Messages */}
         <aside className="flex flex-col border-b border-[#c8ded0] bg-[#f4f9f5] p-3 lg:col-span-3 lg:border-b-0 lg:border-r dark:border-[#164028] dark:bg-[#080F0A]">
-          <div className="mb-2 text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
-            # Community Channels
+          <div className="mb-2 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
+            <span># Communities ({channels.length})</span>
+            {isSignedIn && (
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="inline-flex items-center gap-0.5 rounded bg-[#143B25] px-1.5 py-0.5 text-[10px] font-bold text-[#A5F02F] hover:bg-[#19C765] hover:text-black"
+                title="Create new community"
+              >
+                <Plus className="h-3 w-3" /> Add
+              </button>
+            )}
           </div>
-          <div className="space-y-0.5">
-            {CHANNELS.map((ch) => {
-              const selected = viewMode === "channel" && channel === ch.id;
+
+          <div className="max-h-64 space-y-1 overflow-y-auto pr-0.5">
+            {channels.map((ch) => {
+              const selected = viewMode === "channel" && channel === ch.slug;
+              const canDelete = isAdmin || (!isAdmin && ch.createdByRole === "farmer" && ch.createdById === myId);
               return (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => {
-                    setViewMode("channel");
-                    setChannel(ch.id);
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-xs transition ${
-                    selected
-                      ? "bg-[#A5F02F] font-extrabold text-black"
-                      : "font-semibold text-[#36503e] hover:bg-[#e5f2e9] dark:text-[#A7B9AC] dark:hover:bg-[#0F1E14] dark:hover:text-white"
-                  }`}
-                >
-                  <Hash className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                  <span className="truncate">{ch.label}</span>
-                </button>
+                <div key={ch.slug} className="group flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode("channel");
+                      setChannel(ch.slug);
+                    }}
+                    className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-2.5 py-2 text-left text-xs transition ${
+                      selected
+                        ? "bg-[#A5F02F] font-extrabold text-black"
+                        : "font-semibold text-[#36503e] hover:bg-[#e5f2e9] dark:text-[#A7B9AC] dark:hover:bg-[#0F1E14] dark:hover:text-white"
+                    }`}
+                  >
+                    <Hash className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                    <span className="truncate flex-1">{ch.name}</span>
+                    {ch.pinned && <Pin className="h-3 w-3 shrink-0 opacity-75" />}
+                    {ch.locked && <Lock className="h-3 w-3 shrink-0 opacity-75" />}
+                  </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => removeChannel(ch)}
+                      className="hidden rounded p-1 text-rose-500 hover:bg-rose-500/15 group-hover:inline-flex"
+                      title="Delete community"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -389,7 +659,7 @@ export default function FarmerCommunityPage() {
             />
 
             <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
-              {!token && !adminSession ? (
+              {!isSignedIn ? (
                 <div className="px-2 py-2 text-[11px] text-[#789582]">Sign in to chat 1-on-1 with farmers.</div>
               ) : filteredMembers.length === 0 ? (
                 <div className="px-2 py-2 text-[11px] text-[#789582]">No other registered members yet.</div>
@@ -451,31 +721,65 @@ export default function FarmerCommunityPage() {
                 <>
                   <Hash className="h-4 w-4 text-[#19C765]" />
                   <div>
-                    <div className="text-sm font-extrabold text-[#0D2414] dark:text-white">
-                      {activeChannelObj.label}
+                    <div className="flex items-center gap-1.5 text-sm font-extrabold text-[#0D2414] dark:text-white">
+                      <span>{activeChannelObj.name}</span>
+                      {activeChannelObj.locked && (
+                        <Badge variant="warning">Locked</Badge>
+                      )}
                     </div>
-                    <div className="text-[11px] text-[#789582]">{activeChannelObj.desc}</div>
+                    <div className="text-[11px] text-[#789582]">
+                      {activeChannelObj.description} • Created by {activeChannelObj.createdByName}
+                    </div>
                   </div>
                 </>
               )}
             </div>
 
             {viewMode === "channel" && (
-              <div className="relative w-52">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#789582]" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search channel..."
-                  className="w-full rounded-sm border border-[#c8ded0] bg-white py-1.5 pl-8 pr-2.5 text-xs text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => toggleChannelPin(activeChannelObj)}
+                      title="Pin/Unpin Community"
+                    >
+                      <Pin className="h-3 w-3" />
+                      {activeChannelObj.pinned ? "Unpin" : "Pin"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => toggleChannelLock(activeChannelObj)}
+                      title="Lock/Unlock Posting"
+                    >
+                      {activeChannelObj.locked ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                      {activeChannelObj.locked ? "Unlock" : "Lock"}
+                    </Button>
+                  </>
+                )}
+
+                <div className="relative w-44">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#789582]" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search channel..."
+                    className="w-full rounded-sm border border-[#c8ded0] bg-white py-1.5 pl-8 pr-2.5 text-xs text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
+                  />
+                </div>
               </div>
             )}
           </div>
 
           {/* Scrollable Message Stream */}
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
-            {viewMode === "dm" ? (
+            {loadingPosts ? (
+              <LoadingSpinner label="Syncing live community feed..." compact />
+            ) : viewMode === "dm" ? (
               !activePeer ? (
                 <div className="py-16 text-center text-xs text-[#789582]">
                   Select a farmer on the left under Direct Messages to start a private 1-on-1 chat.
@@ -488,7 +792,12 @@ export default function FarmerCommunityPage() {
                 dmThread.map((m) => {
                   const isMe = m.senderId === myId;
                   return (
-                    <div key={m.id} className="group flex items-start gap-3 rounded-md p-2 hover:bg-[#f4f9f5] dark:hover:bg-[#0A140D]">
+                    <motion.div
+                      key={m.id}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="group flex items-start gap-3 rounded-md p-2 hover:bg-[#f4f9f5] dark:hover:bg-[#0A140D]"
+                    >
                       <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-black ${isMe ? "bg-[#A5F02F] text-black" : "bg-[#143B25] text-[#A5F02F]"}`}>
                         {initials(m.senderName)}
                       </div>
@@ -502,11 +811,11 @@ export default function FarmerCommunityPage() {
                               {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                             </span>
                           </div>
-                          {isMe && (
+                          {(isMe || isAdmin) && (
                             <button
                               type="button"
                               onClick={() => deleteDmMsg(m.id)}
-                              className="opacity-0 group-hover:opacity-100 text-rose-500 p-1 hover:bg-rose-500/10 rounded"
+                              className="rounded p-1 text-rose-500 opacity-0 hover:bg-rose-500/10 group-hover:opacity-100"
                               title="Delete message"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -518,20 +827,27 @@ export default function FarmerCommunityPage() {
                           <img src={m.imageDataUrl} alt="Attachment" className="max-h-52 rounded border border-[#164028] object-cover" />
                         )}
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })
               )
             ) : posts.length === 0 ? (
               <div className="py-16 text-center text-xs text-[#789582]">
-                No messages in #{activeChannelObj.label} yet. Type below to ask experts or start discussing!
+                {isSignedIn
+                  ? `No messages in #${activeChannelObj.name} yet. Type below to start discussing!`
+                  : "Sign in above to read and participate in community discussions."}
               </div>
             ) : (
               posts.map((post) => {
-                const isMine = post.farmerId === myId || Boolean(adminSession);
+                const isMine = (!isAdmin && post.farmerId === myId) || isAdmin;
                 const threadOpen = openThreadId === post.id || post.replies.length > 0;
                 return (
-                  <div key={post.id} className="group rounded-md border border-transparent p-2.5 hover:border-[#164028] hover:bg-[#f4f9f5] dark:hover:bg-[#09120C]">
+                  <motion.div
+                    key={post.id}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="group rounded-md border border-transparent p-2.5 transition hover:border-[#164028] hover:bg-[#f4f9f5] dark:hover:bg-[#09120C]"
+                  >
                     <div className="flex items-start gap-3">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#143B25] text-xs font-black text-[#A5F02F]">
                         {initials(post.authorName)}
@@ -543,7 +859,7 @@ export default function FarmerCommunityPage() {
                             <span className="font-extrabold text-[#0D2414] dark:text-white">{post.authorName}</span>
                             {post.authorRole === "expert" && (
                               <span className="inline-flex items-center gap-0.5 rounded bg-[#A5F02F] px-1.5 py-0.5 text-[9px] font-black text-black">
-                                <ShieldCheck className="h-2.5 w-2.5" /> EXPERT
+                                <ShieldCheck className="h-2.5 w-2.5" /> EXPERT / ADMIN
                               </span>
                             )}
                             {post.crop && (
@@ -567,7 +883,7 @@ export default function FarmerCommunityPage() {
                           <div className="flex items-center gap-1 text-[11px]">
                             <button
                               type="button"
-                              onClick={() => apiRequest(`/api/advisory/community/posts/${post.id}/upvote`, { method: "POST" }).then(loadChannelPosts)}
+                              onClick={() => apiRequest(`/api/advisory/community/posts/${post.id}/upvote`, { method: "POST" }).then(() => loadChannelPosts())}
                               className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-bold text-[#19C765] hover:bg-[#143B25]"
                             >
                               <ThumbsUp className="h-3 w-3" /> {post.upvotes}
@@ -579,7 +895,17 @@ export default function FarmerCommunityPage() {
                             >
                               <MessageCircle className="h-3 w-3" /> Reply
                             </button>
-                            {post.farmerId > 0 && post.farmerId !== myId && (
+                            {(isMine || isAdmin) && (
+                              <button
+                                type="button"
+                                onClick={() => apiRequest(`/api/advisory/community/posts/${post.id}/resolve`, { method: "POST" }).then(() => loadChannelPosts())}
+                                className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-bold text-[#19C765] hover:bg-[#143B25]"
+                                title="Toggle Solved"
+                              >
+                                <CheckCircle2 className="h-3 w-3" />
+                              </button>
+                            )}
+                            {post.farmerId > 0 && (isAdmin || post.farmerId !== myId) && (
                               <button
                                 type="button"
                                 onClick={() => startDmWithAuthor(post.farmerId, post.authorName)}
@@ -589,7 +915,7 @@ export default function FarmerCommunityPage() {
                                 DM
                               </button>
                             )}
-                            {isMine && post.farmerId > 0 && (
+                            {(isMine && (isAdmin || post.farmerId > 0)) && (
                               <button
                                 type="button"
                                 onClick={() => deletePost(post.id)}
@@ -614,20 +940,32 @@ export default function FarmerCommunityPage() {
                         {threadOpen && (
                           <div className="mt-2 space-y-1.5 border-l-2 border-[#164028] pl-3">
                             {post.replies.map((rep) => (
-                              <div key={rep.id} className="text-xs">
-                                <span className={`font-extrabold ${rep.expertVerified ? "text-[#A5F02F]" : "text-[#0D2414] dark:text-white"}`}>
-                                  {rep.authorName}
-                                </span>
-                                {rep.expertVerified && (
-                                  <span className="ml-1.5 rounded bg-[#A5F02F] px-1 py-0.2 text-[9px] font-black text-black">
-                                    EXPERT
+                              <div key={rep.id} className="flex items-start justify-between gap-2 text-xs">
+                                <div>
+                                  <span className={`font-extrabold ${rep.expertVerified ? "text-[#A5F02F]" : "text-[#0D2414] dark:text-white"}`}>
+                                    {rep.authorName}
                                   </span>
+                                  {rep.expertVerified && (
+                                    <span className="ml-1.5 rounded bg-[#A5F02F] px-1 py-0.2 text-[9px] font-black text-black">
+                                      EXPERT
+                                    </span>
+                                  )}
+                                  <span className="ml-2 text-[#36503e] dark:text-[#C4D6CA]">{rep.content}</span>
+                                </div>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteReply(post.id, rep.id)}
+                                    className="text-rose-500 hover:text-rose-400"
+                                    title="Remove reply"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
                                 )}
-                                <span className="ml-2 text-[#36503e] dark:text-[#C4D6CA]">{rep.content}</span>
                               </div>
                             ))}
 
-                            {(token || adminSession) && (
+                            {isSignedIn && (
                               <form
                                 onSubmit={(e) => {
                                   e.preventDefault();
@@ -650,7 +988,7 @@ export default function FarmerCommunityPage() {
                         )}
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })
             )}
@@ -691,12 +1029,15 @@ export default function FarmerCommunityPage() {
             <input
               value={composerText}
               onChange={(e) => setComposerText(e.target.value)}
+              disabled={viewMode === "channel" && activeChannelObj.locked && !isAdmin}
               placeholder={
                 viewMode === "dm" && activePeer
                   ? `Message @${activePeer.name} privately...`
-                  : `Message #${activeChannelObj.label} (press Enter to send)...`
+                  : activeChannelObj.locked && !isAdmin
+                    ? `#${activeChannelObj.name} is locked by Admin`
+                    : `Message #${activeChannelObj.name} (press Enter to send)...`
               }
-              className="h-9 flex-1 rounded-sm border border-[#c8ded0] bg-white px-3 text-xs text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
+              className="h-9 flex-1 rounded-sm border border-[#c8ded0] bg-white px-3 text-xs text-[#0D2414] outline-none focus:border-[#19C765] disabled:opacity-50 dark:border-[#164028] dark:bg-black dark:text-white"
             />
 
             {composerPhoto && (
@@ -707,7 +1048,7 @@ export default function FarmerCommunityPage() {
 
             <button
               type="submit"
-              disabled={sending || (viewMode === "dm" && !activePeer)}
+              disabled={sending || (viewMode === "dm" && !activePeer) || (viewMode === "channel" && activeChannelObj.locked && !isAdmin)}
               className="btn-lime h-9 min-h-0 px-4 text-xs"
             >
               <Send className="h-3.5 w-3.5" />

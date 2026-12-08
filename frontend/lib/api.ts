@@ -99,7 +99,9 @@ export async function apiRequest<T>(
   path: string,
   options: RequestInit & { cacheKey?: string } = {}
 ): Promise<T> {
-  const token = getStoredToken();
+  const token =
+    getStoredToken() ||
+    (typeof window !== "undefined" ? localStorage.getItem("shetisutra_admin_token") : null);
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");

@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { motion } from "framer-motion";
 import {
   Bot,
   Send,
@@ -78,6 +78,41 @@ export function KrishiChatbot() {
     { id: "welcome", role: "bot", text: welcomeText(lang) },
   ]);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const lastNonCommunityRef = useRef<string>("/");
+
+  useEffect(() => {
+    if (pathname && pathname !== "/community") {
+      lastNonCommunityRef.current = pathname;
+      try {
+        sessionStorage.setItem("shetisutra_prev_route", pathname);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [pathname]);
+
+  const toggleCommunityPage = () => {
+    if (pathname === "/community") {
+      let target = lastNonCommunityRef.current || "/";
+      try {
+        const stored = sessionStorage.getItem("shetisutra_prev_route");
+        if (stored && stored !== "/community") target = stored;
+      } catch {
+        // ignore storage errors
+      }
+      router.push(target === "/community" ? "/" : target);
+    } else {
+      if (pathname) {
+        lastNonCommunityRef.current = pathname;
+        try {
+          sessionStorage.setItem("shetisutra_prev_route", pathname);
+        } catch {
+          // ignore storage errors
+        }
+      }
+      router.push("/community");
+    }
+  };
 
   // One-way sync: changing app language updates chatbot language; changing chatbot language does NOT change app language
   useEffect(() => {
@@ -391,32 +426,47 @@ export function KrishiChatbot() {
       {/* Floating Community Circle Logo + AI Chatbot Launcher Stack */}
       {!open && (
         <div className="no-print fixed bottom-20 right-4 z-40 flex flex-col items-end gap-2.5 lg:bottom-6 lg:right-6">
-          <Link
-            href="/community"
-            className={`group relative flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-xl transition-all duration-200 hover:scale-110 ${
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.1 }}
+            whileTap={{ scale: 0.94 }}
+            onClick={toggleCommunityPage}
+            className={`group relative flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-xl transition-colors duration-200 ${
               pathname === "/community"
-                ? "border-white bg-[#A5F02F] text-black shadow-[0_0_24px_rgba(165,240,47,0.45)]"
+                ? "border-white bg-[#A5F02F] text-black shadow-[0_0_24px_rgba(165,240,47,0.55)]"
                 : "border-[#A5F02F] bg-[#07150D] text-[#A5F02F] shadow-[0_0_20px_rgba(25,199,101,0.3)] hover:bg-[#102919]"
             }`}
-            aria-label="Open Community Channels & Direct Chat"
-            title={pickL10n({ en: "Community & Direct Chat", hi: "किसान समुदाय व 1-on-1 चैट", mr: "शेतकरी समुदाय व थेट चॅट" }, chatLang)}
+            aria-label={pathname === "/community" ? "Close Community & Return" : "Open Community Channels & Direct Chat"}
+            title={
+              pathname === "/community"
+                ? pickL10n({ en: "Close Community (Return)", hi: "समुदाय बंद करें (वापस जाएँ)", mr: "समुदाय बंद करा (मागे जा)" }, chatLang)
+                : pickL10n({ en: "Community & Direct Chat", hi: "किसान समुदाय व 1-on-1 चैट", mr: "शेतकरी समुदाय व थेट चॅट" }, chatLang)
+            }
           >
             <Users className="h-5 w-5" />
-            <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[#050805] bg-[#19C765]" />
+            <span
+              className={`absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[#050805] ${
+                pathname === "/community" ? "animate-ping bg-white" : "bg-[#19C765]"
+              }`}
+            />
             <span className="pointer-events-none absolute right-14 hidden whitespace-nowrap rounded-full border border-[#19C765]/50 bg-[#050805] px-3 py-1 text-[11px] font-bold text-[#A5F02F] shadow-lg group-hover:inline-block">
-              {pickL10n({ en: "Community & 1-on-1 Chat", hi: "किसान समुदाय व चैट", mr: "समुदाय व थेट चॅट" }, chatLang)}
+              {pathname === "/community"
+                ? pickL10n({ en: "Click to Exit Community", hi: "समुदाय से बाहर जाएँ", mr: "समुदाय बंद करा" }, chatLang)
+                : pickL10n({ en: "Community & 1-on-1 Chat", hi: "किसान समुदाय व चैट", mr: "समुदाय व थेट चॅट" }, chatLang)}
             </span>
-          </Link>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => setOpen(true)}
             className="inline-flex items-center gap-2 rounded-full border border-[#19C765] bg-[#A5F02F] px-4 py-2.5 text-xs font-extrabold text-[#000000] shadow-xl transition hover:bg-[#b7f655]"
             aria-label="Open Krishi Chatbot"
           >
             <MessageCircle className="h-4 w-4" />
             <span>{pickL10n({ en: "Ask AI Chatbot", hi: "कृषि चैटबॉट", mr: "कृषी चॅटबॉट" }, chatLang)}</span>
-          </button>
+          </motion.button>
         </div>
       )}
 

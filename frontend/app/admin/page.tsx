@@ -17,10 +17,14 @@ import {
   Sprout,
   Trash2,
   UserCheck,
+  Users,
   XCircle,
 } from "lucide-react";
 import { FarmerDoc, FarmerProfile, getApiBase } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { LoadingSpinner } from "@/components/ui/loading-animation";
+import { AdminCommunityManager } from "@/components/AdminCommunityManager";
 
 interface AdminFarmer extends FarmerProfile {
   docCount?: number;
@@ -202,7 +206,7 @@ export default function AdminPortalPage() {
   };
 
   if (!ready) {
-    return null;
+    return <LoadingSpinner label="Loading Admin Console..." />;
   }
 
   // Redirect Prompt when no active Admin session
@@ -235,9 +239,13 @@ export default function AdminPortalPage() {
 
   const verifiedCount = users.filter((u) => u.dataVerified).length;
   const pendingCount = users.length - verifiedCount;
+  const defaultTab =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "communities"
+      ? "communities"
+      : "users";
 
   return (
-    <div className="space-y-5">
+    <Tabs defaultValue={defaultTab} className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -246,15 +254,25 @@ export default function AdminPortalPage() {
             Admin: {adminSession.name}
           </span>
           <h1 className="text-2xl font-extrabold text-[#0D2414] dark:text-white">
-            Registered Users Management
+            Admin Console &amp; Community Control
           </h1>
           <p className="text-xs text-[#4F6B57] dark:text-[#98B4A0]">
-            Verify user profile/document data or remove accounts. Every removal emails an audit report to:{" "}
-            <strong className="text-[#15803d] dark:text-[#A5F02F]">{auditEmail || "Configured Inbox"}</strong>
+            Verify user profile/document data, manage communities &amp; channels, and audit removals ({auditEmail || "Configured Inbox"}).
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <TabsList>
+            <TabsTrigger value="users">
+              <UserCheck className="h-3.5 w-3.5" />
+              Users ({users.length})
+            </TabsTrigger>
+            <TabsTrigger value="communities">
+              <Users className="h-3.5 w-3.5" />
+              Communities
+            </TabsTrigger>
+          </TabsList>
+
           <button
             type="button"
             onClick={() => loadAdminUsers(adminToken)}
@@ -262,7 +280,7 @@ export default function AdminPortalPage() {
             className="inline-flex items-center gap-1.5 rounded-sm border border-[#19C765]/40 bg-[#f0f7f2] px-3 py-2 text-xs font-bold text-[#0D2414] hover:border-[#19C765] dark:bg-[#07180d] dark:text-[#A5F02F]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh Users
+            Refresh
           </button>
           <button
             type="button"
@@ -278,6 +296,8 @@ export default function AdminPortalPage() {
           </button>
         </div>
       </div>
+
+      <TabsContent value="users" className="space-y-5">
 
       {/* KPI Strip */}
       <div className="grid grid-cols-3 gap-3 text-xs">
@@ -401,6 +421,9 @@ export default function AdminPortalPage() {
                 </button>
               );
             })}
+            {loading && filteredUsers.length === 0 && (
+              <LoadingSpinner compact label="Loading registered users..." />
+            )}
             {!loading && filteredUsers.length === 0 && (
               <p className="py-6 text-center text-xs text-[#789582]">No registered users found.</p>
             )}
@@ -585,6 +608,11 @@ export default function AdminPortalPage() {
           )}
         </div>
       </div>
-    </div>
+      </TabsContent>
+
+      <TabsContent value="communities">
+        <AdminCommunityManager />
+      </TabsContent>
+    </Tabs>
   );
 }
