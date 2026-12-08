@@ -16,6 +16,7 @@ import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { CROPS, L10n, pickL10n } from "@/lib/i18n";
 import { speakText } from "@/components/VoiceAssistant";
+import { FarmInputPlanner } from "@/components/FarmInputPlanner";
 
 interface AdvisoryResponse {
   id?: number;
@@ -80,7 +81,7 @@ interface SoilCompareResult {
 
 export default function AdvisoryPage() {
   const { farmer, token, lang } = useAuth();
-  const [tab, setTab] = useState<"soil" | "advisory" | "crops">("soil");
+  const [tab, setTab] = useState<"soil" | "advisory" | "inputs" | "crops">("soil");
 
   const [crop, setCrop] = useState(farmer?.primaryCrop || "onion");
   const [issue, setIssue] = useState("general");
@@ -307,11 +308,22 @@ export default function AdvisoryPage() {
     return (
       <div className="card mx-auto max-w-md text-center space-y-3">
         <FlaskConical className="mx-auto h-10 w-10 text-[#19C765]" />
-        <h1 className="text-lg font-extrabold text-[#0D2414] dark:text-white">Soil Test Report Locker &amp; Advisory</h1>
+        <h1 className="text-lg font-extrabold text-[#0D2414] dark:text-white">
+          {pickL10n({ en: "Soil Test Report Locker & Crop Care", hi: "मिट्टी जांच लॉकर व फसल सलाह", mr: "माती परीक्षण अहवाल लॉकर व पीक सल्ला" }, lang)}
+        </h1>
         <p className="text-xs text-[#4b6352] dark:text-[#98B4A0]">
-          Sign in to scan laboratory soil reports with OCR, compare historical NPK/pH trends, and get verified fertilizer advice.
+          {pickL10n(
+            {
+              en: "Sign in to scan laboratory soil reports with OCR, calculate exact seed/fertilizer bags, and get verified crop advice.",
+              hi: "लैब रिपोर्ट OCR से स्कैन करने, सही बीज व खाद बोरियाँ गिनने और प्रमाणित फसल सलाह पाने के लिए साइन इन करें।",
+              mr: "प्रयोगशाळा माती अहवाल OCR ने स्कॅन करण्यासाठी, अचूक बियाणे-खत गोण्या मोजण्यासाठी आणि पीक सल्ल्यासाठी साइन इन करा.",
+            },
+            lang
+          )}
         </p>
-        <Link href="/login" className="btn-lime inline-flex justify-center">Sign In</Link>
+        <Link href="/login" className="btn-lime inline-flex justify-center">
+          {pickL10n({ en: "Sign In", hi: "साइन इन करें", mr: "साइन इन करा" }, lang)}
+        </Link>
       </div>
     );
   }
@@ -322,26 +334,41 @@ export default function AdvisoryPage() {
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#19C765]">
             <FlaskConical className="h-3.5 w-3.5" />
-            Soil Lab OCR Locker • Historical Comparison • Verified Advice
+            {pickL10n(
+              {
+                en: "Soil Lab OCR Locker • Historical Comparison • Seed & NPK Calculator",
+                hi: "मिट्टी लैब OCR लॉकर • ऐतिहासिक तुलना • बीज व खाद कैलकुलेटर",
+                mr: "माती लॅब OCR लॉकर • ऐतिहासिक तुलना • बियाणे व खत गणक",
+              },
+              lang
+            )}
           </span>
           <h1 className="text-2xl font-extrabold text-[#0D2414] dark:text-white">
             {pickL10n({ en: "Soil Test Report Locker & Crop Care", hi: "मिट्टी जांच लॉकर व फसल सलाह", mr: "माती परीक्षण अहवाल लॉकर व पीक सल्ला" }, lang)}
           </h1>
           <p className="text-xs text-[#4F6B57] dark:text-[#98B4A0]">
-            Upload soil lab reports, extract NPK &amp; pH using OCR, compare multi-season history, and generate verified recommendations.
+            {pickL10n(
+              {
+                en: "Upload soil lab reports, extract NPK & pH via OCR, compute 50kg fertilizer bags, and generate verified advice.",
+                hi: "मिट्टी रिपोर्ट अपलोड करें, OCR से NPK व pH निकालें, 50kg खाद बोरियाँ गिनें और प्रमाणित सलाह पाएँ।",
+                mr: "माती चाचणी अहवाल अपलोड करा, OCR ने NPK व pH काढा, ५० किलो खत गोण्या मोजा आणि अचूक सल्ला मिळवा.",
+              },
+              lang
+            )}
           </p>
         </div>
         <Link href="/automation" className="btn-secondary text-xs">
-          Open Daily Farm Tasks &amp; Automation →
+          {pickL10n({ en: "Open Daily Farm Tasks & Automation →", hi: "दैनिक खेती कार्य व ऑटोमेशन खोलें →", mr: "दैनिक शेती कामे व ऑटोमेशन उघडा →" }, lang)}
         </Link>
       </div>
 
-      {/* Mode Tabs (Zero duplicated Task Planner / Q&A) */}
+      {/* Mode Tabs (Seed Rate & Fertilizer Bags placed cleanly as 3rd option) */}
       <div className="flex gap-2 overflow-x-auto pb-1">
         {[
-          { id: "soil" as const, label: { en: "Soil Test Locker & Compare", hi: "मिट्टी रिपोर्ट लॉकर", mr: "माती अहवाल लॉकर व तुलना" } },
-          { id: "advisory" as const, label: { en: "Crop & Fertilizer Care", hi: "फसल व खाद सलाह", mr: "पीक व खत सल्ला" } },
-          { id: "crops" as const, label: { en: "Best Crop & Rotation", hi: "उचित फसल व चक्र", mr: "योग्य पीक फेरपालट" } },
+          { id: "soil" as const, label: { en: "1. Soil Test Locker & Compare", hi: "1. मिट्टी रिपोर्ट लॉकर", mr: "१. माती अहवाल लॉकर व तुलना" } },
+          { id: "advisory" as const, label: { en: "2. Crop & Fertilizer Care", hi: "2. फसल व खाद सलाह", mr: "२. पीक व खत सल्ला" } },
+          { id: "inputs" as const, label: { en: "3. Seed Rate, 50kg Bags & Bio-Shield", hi: "3. बीज मात्रा, खाद बोरी व सुरक्षा", mr: "३. बियाणे, खत गोण्या व सापळा पीक" } },
+          { id: "crops" as const, label: { en: "4. Best Crop & Rotation", hi: "4. उचित फसल व चक्र", mr: "४. योग्य पीक फेरपालट" } },
         ].map((t) => (
           <button
             key={t.id}
@@ -372,11 +399,11 @@ export default function AdvisoryPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 font-extrabold text-[#0D2414] dark:text-white text-sm">
                   <FlaskConical className="h-4 w-4 text-[#19C765]" />
-                  Upload Soil Lab Report (OCR)
+                  {pickL10n({ en: "Upload Soil Lab Report (OCR)", hi: "मिट्टी लैब रिपोर्ट अपलोड (OCR)", mr: "माती अहवाल अपलोड (OCR)" }, lang)}
                 </div>
                 <label className="btn-lime cursor-pointer min-h-0 px-3 py-1.5 text-xs">
                   <Upload className="h-3.5 w-3.5" />
-                  Scan Lab Photo
+                  {pickL10n({ en: "Scan Lab Photo", hi: "रिपोर्ट स्कैन करें", mr: "फोटो स्कॅन करा" }, lang)}
                   <input type="file" accept="image/*" className="hidden" onChange={(e) => handleSoilOcr(e.target.files?.[0] || null)} />
                 </label>
               </div>
@@ -389,17 +416,23 @@ export default function AdvisoryPage() {
 
               <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3">
                 <div>
-                  <label className="text-[11px] font-bold text-[#789582]">Target Crop</label>
+                  <label className="text-[11px] font-bold text-[#789582]">
+                    {pickL10n({ en: "Target Crop", hi: "लक्ष्य फसल", mr: "लक्ष्य पीक" }, lang)}
+                  </label>
                   <select className="input mt-1" value={crop} onChange={(e) => setCrop(e.target.value)}>
                     {CROPS.map((c) => <option key={c.id} value={c.id}>{pickL10n(c.label, lang)}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-[#789582]">Laboratory Name</label>
+                  <label className="text-[11px] font-bold text-[#789582]">
+                    {pickL10n({ en: "Laboratory Name", hi: "प्रयोगशाला का नाम", mr: "प्रयोगशाळेचे नाव" }, lang)}
+                  </label>
                   <input className="input mt-1" value={labName} onChange={(e) => setLabName(e.target.value)} />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-[#789582]">Sample ID</label>
+                  <label className="text-[11px] font-bold text-[#789582]">
+                    {pickL10n({ en: "Sample ID", hi: "नमूना क्रमांक", mr: "नमुना क्रमांक" }, lang)}
+                  </label>
                   <input className="input mt-1" value={sampleCode} onChange={(e) => setSampleCode(e.target.value)} placeholder="SHC-2026-01" />
                 </div>
               </div>
@@ -407,10 +440,10 @@ export default function AdvisoryPage() {
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div><label className="text-[11px] font-bold text-[#789582]">pH</label><input className="input mt-0.5" value={ph} onChange={(e) => setPh(e.target.value)} /></div>
                 <div><label className="text-[11px] font-bold text-[#789582]">EC (dS/m)</label><input className="input mt-0.5" value={ec} onChange={(e) => setEc(e.target.value)} /></div>
-                <div><label className="text-[11px] font-bold text-[#789582]">Org. Carbon %</label><input className="input mt-0.5" value={oc} onChange={(e) => setOc(e.target.value)} /></div>
-                <div><label className="text-[11px] font-bold text-[#789582]">Nitrogen (kg/ha)</label><input className="input mt-0.5" value={nitrogen} onChange={(e) => setNitrogen(e.target.value)} /></div>
-                <div><label className="text-[11px] font-bold text-[#789582]">Phosphorus</label><input className="input mt-0.5" value={phosphorus} onChange={(e) => setPhosphorus(e.target.value)} /></div>
-                <div><label className="text-[11px] font-bold text-[#789582]">Potassium</label><input className="input mt-0.5" value={potassium} onChange={(e) => setPotassium(e.target.value)} /></div>
+                <div><label className="text-[11px] font-bold text-[#789582]">{pickL10n({ en: "Org. Carbon %", hi: "जैविक कार्बन %", mr: "सेंद्रिय कर्ब %" }, lang)}</label><input className="input mt-0.5" value={oc} onChange={(e) => setOc(e.target.value)} /></div>
+                <div><label className="text-[11px] font-bold text-[#789582]">{pickL10n({ en: "Nitrogen (kg/ha)", hi: "नाइट्रोजन (kg/ha)", mr: "नत्र (kg/ha)" }, lang)}</label><input className="input mt-0.5" value={nitrogen} onChange={(e) => setNitrogen(e.target.value)} /></div>
+                <div><label className="text-[11px] font-bold text-[#789582]">{pickL10n({ en: "Phosphorus", hi: "फास्फोरस", mr: "स्फुरद" }, lang)}</label><input className="input mt-0.5" value={phosphorus} onChange={(e) => setPhosphorus(e.target.value)} /></div>
+                <div><label className="text-[11px] font-bold text-[#789582]">{pickL10n({ en: "Potassium", hi: "पोटाश", mr: "पालाश" }, lang)}</label><input className="input mt-0.5" value={potassium} onChange={(e) => setPotassium(e.target.value)} /></div>
               </div>
 
               {previewDataUrl && (
@@ -425,13 +458,22 @@ export default function AdvisoryPage() {
                   className="h-4 w-4 accent-[#A5F02F]"
                 />
                 <span className="font-semibold text-[#0D2414] dark:text-[#C4D6CA]">
-                  I have verified these NPK &amp; pH values against my printed laboratory report.
+                  {pickL10n(
+                    {
+                      en: "I have verified these NPK & pH values against my printed laboratory report.",
+                      hi: "मैंने प्रिंटेड लैब रिपोर्ट से इन NPK व pH मानों का मिलान कर लिया है।",
+                      mr: "मी माझ्या लॅब अहवालातून या NPK आणि pH मूल्यांची पडताळणी केली आहे.",
+                    },
+                    lang
+                  )}
                 </span>
               </label>
 
               <button type="submit" className="btn-lime w-full text-xs">
                 <ShieldCheck className="h-4 w-4" />
-                {verifiedTick ? "Save Verified Report & Generate Advice" : "Save Report to Locker"}
+                {verifiedTick
+                  ? pickL10n({ en: "Save Verified Report & Generate Advice", hi: "सत्यापित रिपोर्ट सहेजें व सलाह पाएँ", mr: "पडताळलेला अहवाल जतन करा व सल्ला मिळवा" }, lang)
+                  : pickL10n({ en: "Save Report to Locker", hi: "लॉकर में रिपोर्ट सहेजें", mr: "अहवाल लॉकरमध्ये जतन करा" }, lang)}
               </button>
             </form>
 
@@ -476,7 +518,7 @@ export default function AdvisoryPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#0D2414] dark:text-white">
                     <ArrowLeftRight className="h-4 w-4 text-[#A5F02F]" />
-                    Compare Historical Soil Results
+                    {pickL10n({ en: "Compare Historical Soil Results", hi: "पुरानी मिट्टी रिपोर्ट की तुलना", mr: "मागील माती चाचण्यांची तुलना" }, lang)}
                   </h3>
                   {soilHistory.length >= 2 && (
                     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -544,10 +586,12 @@ export default function AdvisoryPage() {
           {/* Locker History Table */}
           <div className="card space-y-3">
             <h2 className="text-sm font-extrabold text-[#0D2414] dark:text-white">
-              Historical Soil Reports Locker ({soilHistory.length})
+              {pickL10n({ en: "Historical Soil Reports Locker", hi: "सहेजी गई मिट्टी जांच रिपोर्ट", mr: "जतन केलेले माती अहवाल लॉकर" }, lang)} ({soilHistory.length})
             </h2>
             {soilHistory.length === 0 ? (
-              <p className="text-xs text-[#789582]">No soil records uploaded yet.</p>
+              <p className="text-xs text-[#789582]">
+                {pickL10n({ en: "No soil records uploaded yet.", hi: "अभी कोई मिट्टी रिपोर्ट नहीं है।", mr: "अद्याप कोणताही माती अहवाल नाही." }, lang)}
+              </p>
             ) : (
               <div className="grid gap-3 md:grid-cols-2">
                 {soilHistory.map((row) => (
@@ -630,8 +674,10 @@ export default function AdvisoryPage() {
               <option value="sandy">Sandy</option>
             </select>
             <div className="flex gap-2">
-              <button onClick={() => loadAdvice(false)} className="btn-lime flex-1 text-xs">Show Advice</button>
-              <button onClick={() => loadAdvice(true)} className="btn-secondary" title="Save Plan">
+              <button onClick={() => loadAdvice(false)} className="btn-lime flex-1 text-xs">
+                {pickL10n({ en: "Show Advice", hi: "सलाह देखें", mr: "सल्ला पहा" }, lang)}
+              </button>
+              <button onClick={() => loadAdvice(true)} className="btn-secondary" title={pickL10n({ en: "Save Plan", hi: "योजना सहेजें", mr: "योजना जतन करा" }, lang)}>
                 <BookmarkPlus className="h-4 w-4" />
               </button>
             </div>
@@ -645,25 +691,33 @@ export default function AdvisoryPage() {
                   onClick={() => speakText(`${pickL10n(advice.title, lang)}. ${pickL10n(advice.fertilizer, lang)}`, lang)}
                   className="btn-secondary px-3 py-1.5 text-xs"
                 >
-                  <Volume2 className="h-4 w-4" /> Listen
+                  <Volume2 className="h-4 w-4" /> {pickL10n({ en: "Listen", hi: "सुनें", mr: "ऐका" }, lang)}
                 </button>
               </div>
               <div className="grid gap-3 md:grid-cols-2 text-sm">
                 <div className="card-soft">
-                  <div className="text-xs font-bold uppercase text-[#19C765]">Fertilizer</div>
+                  <div className="text-xs font-bold uppercase text-[#19C765]">
+                    {pickL10n({ en: "Fertilizer", hi: "खाद", mr: "खत नियोजन" }, lang)}
+                  </div>
                   <p className="mt-1 text-xs leading-relaxed text-[#0D2414] dark:text-[#C4D6CA]">{pickL10n(advice.fertilizer, lang)}</p>
                 </div>
                 <div className="rounded-md border border-amber-500/30 bg-amber-950/20 p-4">
-                  <div className="text-xs font-bold uppercase text-amber-400">Spray &amp; Protection</div>
+                  <div className="text-xs font-bold uppercase text-amber-400">
+                    {pickL10n({ en: "Spray & Protection", hi: "छिड़काव व सुरक्षा", mr: "फवारणी व संरक्षण" }, lang)}
+                  </div>
                   <p className="mt-1 text-xs leading-relaxed text-[#0D2414] dark:text-[#C4D6CA]">{pickL10n(advice.pesticide, lang)}</p>
                 </div>
                 <div className="rounded-md border border-sky-500/30 bg-sky-950/20 p-4">
-                  <div className="text-xs font-bold uppercase text-sky-400">Watering</div>
+                  <div className="text-xs font-bold uppercase text-sky-400">
+                    {pickL10n({ en: "Watering", hi: "सिंचाई", mr: "पाणी व्यवस्थापन" }, lang)}
+                  </div>
                   <p className="mt-1 text-xs leading-relaxed text-[#0D2414] dark:text-[#DCEFF8]">{pickL10n(advice.irrigation, lang)}</p>
                 </div>
                 {advice.prevention && (
                   <div className="rounded-md border border-[#163621] bg-[#f4f9f5] p-4 dark:bg-[#050805]">
-                    <div className="text-xs font-bold uppercase text-[#A5F02F]">Disease Prevention</div>
+                    <div className="text-xs font-bold uppercase text-[#A5F02F]">
+                      {pickL10n({ en: "Disease Prevention", hi: "रोग रोकथाम", mr: "रोग प्रतिबंध" }, lang)}
+                    </div>
                     <p className="mt-1 text-xs leading-relaxed text-[#0D2414] dark:text-[#C4D6CA]">{pickL10n(advice.prevention, lang)}</p>
                   </div>
                 )}
@@ -673,7 +727,9 @@ export default function AdvisoryPage() {
 
           {plans.length > 0 && (
             <div className="card space-y-2">
-              <h3 className="text-sm font-bold text-[#0D2414] dark:text-white">Saved Plans</h3>
+              <h3 className="text-sm font-bold text-[#0D2414] dark:text-white">
+                {pickL10n({ en: "Saved Plans", hi: "सहेजी गई योजनाएँ", mr: "जतन केलेल्या योजना" }, lang)}
+              </h3>
               <div className="grid gap-2 md:grid-cols-2">
                 {plans.slice(0, 4).map((p, i) => (
                   <div key={p.id ?? i} className="rounded-sm border border-[#163621] bg-[#f4f9f5] p-3 text-xs dark:bg-[#050805]">
@@ -687,7 +743,16 @@ export default function AdvisoryPage() {
         </div>
       )}
 
-      {/* TAB 3: BEST CROP & ROTATION */}
+      {/* TAB 3: SEED RATE, 50KG BAGS & COMPANION BIO-SHIELD */}
+      {tab === "inputs" && (
+        <FarmInputPlanner
+          lang={lang}
+          initialCrop={farmer?.primaryCrop || crop}
+          initialAcres={farmer?.farmAreaAcres ?? 2}
+        />
+      )}
+
+      {/* TAB 4: BEST CROP & ROTATION */}
       {tab === "crops" && (
         <div className="space-y-4">
           <div className="card grid gap-3 sm:grid-cols-5">
@@ -710,7 +775,9 @@ export default function AdvisoryPage() {
             <select className="input" value={prevCrop} onChange={(e) => setPrevCrop(e.target.value)}>
               {CROPS.map((c) => <option key={c.id} value={c.id}>Last: {pickL10n(c.label, lang)}</option>)}
             </select>
-            <button onClick={loadCropRecs} className="btn-lime text-xs">Suggest Crops</button>
+            <button onClick={loadCropRecs} className="btn-lime text-xs">
+              {pickL10n({ en: "Suggest Crops", hi: "फसल सुझाएँ", mr: "योग्य पिके सुचवा" }, lang)}
+            </button>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">

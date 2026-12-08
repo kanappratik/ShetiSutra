@@ -47,42 +47,7 @@ export interface IrrigationDayPoint {
   liters: number;
 }
 
-const financeChartConfig = {
-  amount: { label: "Amount (₹)", color: "#19C765" },
-} satisfies ChartConfig;
-
-const yieldTrajectoryConfig = {
-  yieldQtl: { label: "Yield (qtl)", color: "#19C765" },
-  profitK: { label: "Cashflow (₹k)", color: "#A5F02F" },
-} satisfies ChartConfig;
-
 const PIE_PALETTE = ["#A5F02F", "#19C765", "#38BDF8", "#F59E0B", "#FB7185", "#A78BFA"];
-
-const SAMPLE_COST_SPLIT = [
-  { name: "Fertilizer", value: 28 },
-  { name: "Labour", value: 24 },
-  { name: "Irrigation", value: 18 },
-  { name: "Seeds", value: 16 },
-  { name: "Protection", value: 14 },
-];
-
-const SOIL_RADAR_DATA = [
-  { metric: "Nitrogen", current: 74, target: 90 },
-  { metric: "Phosphorus", current: 68, target: 85 },
-  { metric: "Potassium", current: 82, target: 88 },
-  { metric: "Moisture", current: 79, target: 84 },
-  { metric: "Org. Carbon", current: 64, target: 82 },
-  { metric: "pH Balance", current: 88, target: 92 },
-];
-
-const GROWTH_PROJECTION_DATA = [
-  { month: "Jun", yieldQtl: 12, profitK: 14 },
-  { month: "Jul", yieldQtl: 22, profitK: 26 },
-  { month: "Aug", yieldQtl: 34, profitK: 42 },
-  { month: "Sep", yieldQtl: 48, profitK: 61 },
-  { month: "Oct", yieldQtl: 63, profitK: 86 },
-  { month: "Nov", yieldQtl: 79, profitK: 118 },
-];
 
 export function FarmCharts({
   income,
@@ -107,12 +72,49 @@ export function FarmCharts({
     return (
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <Badge variant="secondary">Live Farm Visual Studio</Badge>
+          <Badge variant="secondary">
+            {pickL10n({ en: "Live Farm Visual Studio", hi: "लाइव कृषि विज़ुअल स्टूडियो", mr: "थेट शेती व्हिज्युअल स्टुडिओ" }, lang)}
+          </Badge>
         </div>
         <ChartLoadingSkeleton />
       </section>
     );
   }
+
+  const financeChartConfig = {
+    amount: { label: pickL10n({ en: "Amount (₹)", hi: "राशि (₹)", mr: "रक्कम (₹)" }, lang), color: "#19C765" },
+  } satisfies ChartConfig;
+
+  const yieldTrajectoryConfig = {
+    yieldQtl: { label: pickL10n({ en: "Yield (qtl)", hi: "उपज (क्विंटल)", mr: "उत्पादन (क्विंटल)" }, lang), color: "#19C765" },
+    profitK: { label: pickL10n({ en: "Cashflow (₹k)", hi: "नकदी (₹k)", mr: "नफा (₹k)" }, lang), color: "#A5F02F" },
+  } satisfies ChartConfig;
+
+  const sampleCostSplit = [
+    { name: pickL10n({ en: "Fertilizer", hi: "खाद", mr: "खते" }, lang), value: 28 },
+    { name: pickL10n({ en: "Labour", hi: "मजदूरी", mr: "मजुरी" }, lang), value: 24 },
+    { name: pickL10n({ en: "Irrigation", hi: "सिंचाई", mr: "सिंचन" }, lang), value: 18 },
+    { name: pickL10n({ en: "Seeds", hi: "बीज", mr: "बियाणे" }, lang), value: 16 },
+    { name: pickL10n({ en: "Protection", hi: "सुरक्षा", mr: "कीड संरक्षण" }, lang), value: 14 },
+  ];
+
+  const soilRadarData = [
+    { metric: pickL10n({ en: "Nitrogen", hi: "नाइट्रोजन", mr: "नत्र" }, lang), current: 74, target: 90 },
+    { metric: pickL10n({ en: "Phosphorus", hi: "फास्फोरस", mr: "स्फुरद" }, lang), current: 68, target: 85 },
+    { metric: pickL10n({ en: "Potassium", hi: "पोटाश", mr: "पालाश" }, lang), current: 82, target: 88 },
+    { metric: pickL10n({ en: "Moisture", hi: "नमी", mr: "ओलावा" }, lang), current: 79, target: 84 },
+    { metric: pickL10n({ en: "Org. Carbon", hi: "जैविक कार्बन", mr: "सेंद्रिय कर्ब" }, lang), current: 64, target: 82 },
+    { metric: pickL10n({ en: "pH Balance", hi: "pH संतुलन", mr: "pH संतुलन" }, lang), current: 88, target: 92 },
+  ];
+
+  const growthProjectionData = [
+    { month: pickL10n({ en: "Jun", hi: "जून", mr: "जून" }, lang), yieldQtl: 12, profitK: 14 },
+    { month: pickL10n({ en: "Jul", hi: "जुलाई", mr: "जुलै" }, lang), yieldQtl: 22, profitK: 26 },
+    { month: pickL10n({ en: "Aug", hi: "अगस्त", mr: "ऑगस्ट" }, lang), yieldQtl: 34, profitK: 42 },
+    { month: pickL10n({ en: "Sep", hi: "सितंबर", mr: "सप्टेंबर" }, lang), yieldQtl: 48, profitK: 61 },
+    { month: pickL10n({ en: "Oct", hi: "अक्टूबर", mr: "ऑक्टोबर" }, lang), yieldQtl: 63, profitK: 86 },
+    { month: pickL10n({ en: "Nov", hi: "नवंबर", mr: "नोव्हेंबर" }, lang), yieldQtl: 79, profitK: 118 },
+  ];
 
   const financeData = [
     { label: pickL10n({ en: "Income", hi: "आय", mr: "उत्पन्न" }, lang), amount: Math.round(income ?? 0), fill: "#19C765" },
@@ -127,14 +129,14 @@ export function FarmCharts({
     : [];
 
   const isSamplePie = liveEntries.length === 0;
-  const pieData = isSamplePie ? SAMPLE_COST_SPLIT : liveEntries;
+  const pieData = isSamplePie ? sampleCostSplit : liveEntries;
   const pieTotal = pieData.reduce((s, d) => s + d.value, 0);
 
   const soilScore = Math.max(40, Math.min(98, Math.round(healthScore ?? 82)));
   const radialEfficiencyData = [
-    { name: "Water Saved", value: 64, fill: "#38BDF8" },
-    { name: "Soil Score", value: soilScore, fill: "#19C765" },
-    { name: "Irrigation Sync", value: 91, fill: "#A5F02F" },
+    { name: pickL10n({ en: "Water Saved", hi: "जल बचत", mr: "पाणी बचत" }, lang), value: 64, fill: "#38BDF8" },
+    { name: pickL10n({ en: "Soil Score", hi: "मिट्टी स्कोर", mr: "माती गुण" }, lang), value: soilScore, fill: "#19C765" },
+    { name: pickL10n({ en: "Irrigation Sync", hi: "सिंचाई तालमेल", mr: "सिंचन वेग" }, lang), value: 91, fill: "#A5F02F" },
   ];
 
   return (
@@ -143,7 +145,16 @@ export function FarmCharts({
       <Tabs defaultValue="all" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <Badge variant="secondary">Live Farm Visual Studio • 5 Interactive Charts</Badge>
+            <Badge variant="secondary">
+              {pickL10n(
+                {
+                  en: "Live Farm Visual Studio • 5 Interactive Charts",
+                  hi: "लाइव कृषि विज़ुअल स्टूडियो • 5 चार्ट",
+                  mr: "थेट शेती व्हिज्युअल स्टुडिओ • ५ चार्ट",
+                },
+                lang
+              )}
+            </Badge>
             <h2 className="mt-1.5 text-lg font-extrabold text-[#0D2414] dark:text-white">
               {pickL10n(
                 {
@@ -190,9 +201,14 @@ export function FarmCharts({
                       <CardHeader className="pb-2">
                         <div className="flex items-center justify-between">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#A5F02F]">
-                            <PieIcon className="h-3.5 w-3.5" /> Cost Mix Pie
+                            <PieIcon className="h-3.5 w-3.5" />
+                            {pickL10n({ en: "Cost Mix Pie", hi: "खर्च पाई चार्ट", mr: "खर्च पाय चार्ट" }, lang)}
                           </span>
-                          <Badge variant="secondary">{isSamplePie ? "Sample Split" : "Live Ledger"}</Badge>
+                          <Badge variant="secondary">
+                            {isSamplePie
+                              ? pickL10n({ en: "Sample Split", hi: "नमुना अनुपात", mr: "नमुना प्रमाण" }, lang)
+                              : pickL10n({ en: "Live Ledger", hi: "लाइव खाता", mr: "थेट खाते" }, lang)}
+                          </Badge>
                         </div>
                         <CardTitle className="text-base">
                           {pickL10n({ en: "Farm Cost & Activity Share", hi: "खर्च श्रेणी पाई चार्ट", mr: "खर्च विभागणी पाय चार्ट" }, lang)}
@@ -261,9 +277,12 @@ export function FarmCharts({
                       <CardHeader className="pb-2">
                         <div className="flex items-center justify-between">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#19C765]">
-                            <TrendingUp className="h-3.5 w-3.5" /> Net Return
+                            <TrendingUp className="h-3.5 w-3.5" />
+                            {pickL10n({ en: "Net Return", hi: "शुद्ध लाभ", mr: "निव्वळ नफा" }, lang)}
                           </span>
-                          <Badge variant="secondary">₹ Balance</Badge>
+                          <Badge variant="secondary">
+                            {pickL10n({ en: "₹ Balance", hi: "₹ हिसाब", mr: "₹ शिल्लक" }, lang)}
+                          </Badge>
                         </div>
                         <CardTitle className="text-base">
                           {pickL10n({ en: "Money Overview", hi: "आय-व्यय ग्राफ", mr: "उत्पन्न व खर्च" }, lang)}
@@ -307,9 +326,12 @@ export function FarmCharts({
                       <CardHeader className="pb-2">
                         <div className="flex items-center justify-between">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#A5F02F]">
-                            <Activity className="h-3.5 w-3.5" /> Soil NPK Radar
+                            <Activity className="h-3.5 w-3.5" />
+                            {pickL10n({ en: "Soil NPK Radar", hi: "मिट्टी NPK रडार", mr: "माती NPK रडार" }, lang)}
                           </span>
-                          <Badge variant="secondary">Field vs Target</Badge>
+                          <Badge variant="secondary">
+                            {pickL10n({ en: "Field vs Target", hi: "खेत बनाम लक्ष्य", mr: "शेत विरुद्ध लक्ष्य" }, lang)}
+                          </Badge>
                         </div>
                         <CardTitle className="text-base">
                           {pickL10n({ en: "Soil Fertility Balance", hi: "मिट्टी उर्वरता रडार", mr: "माती सुपीकता रडार" }, lang)}
@@ -321,12 +343,24 @@ export function FarmCharts({
                       <CardContent>
                         <div className="h-52 w-full">
                           <ResponsiveContainer width="100%" height="100%">
-                            <RadarChart cx="50%" cy="50%" outerRadius="72%" data={SOIL_RADAR_DATA}>
+                            <RadarChart cx="50%" cy="50%" outerRadius="72%" data={soilRadarData}>
                               <PolarGrid stroke="#1d4d31" />
                               <PolarAngleAxis dataKey="metric" tick={{ fill: "#98B4A0", fontSize: 10 }} />
                               <Tooltip contentStyle={{ backgroundColor: "#070E09", border: "1px solid #19C765", borderRadius: 8, fontSize: 12, color: "#fff" }} />
-                              <Radar name="Target" dataKey="target" stroke="#38BDF8" fill="#38BDF8" fillOpacity={0.14} />
-                              <Radar name="Your Soil" dataKey="current" stroke="#A5F02F" fill="#A5F02F" fillOpacity={0.34} />
+                              <Radar
+                                name={pickL10n({ en: "Target", hi: "लक्ष्य", mr: "लक्ष्य" }, lang)}
+                                dataKey="target"
+                                stroke="#38BDF8"
+                                fill="#38BDF8"
+                                fillOpacity={0.14}
+                              />
+                              <Radar
+                                name={pickL10n({ en: "Your Soil", hi: "आपकी मिट्टी", mr: "तुमची माती" }, lang)}
+                                dataKey="current"
+                                stroke="#A5F02F"
+                                fill="#A5F02F"
+                                fillOpacity={0.34}
+                              />
                             </RadarChart>
                           </ResponsiveContainer>
                         </div>
@@ -347,9 +381,12 @@ export function FarmCharts({
                       <CardHeader className="pb-2">
                         <div className="flex items-center justify-between">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#19C765]">
-                            <Sprout className="h-3.5 w-3.5" /> Season Forecast
+                            <Sprout className="h-3.5 w-3.5" />
+                            {pickL10n({ en: "Season Forecast", hi: "मौसम अनुमान", mr: "हंगाम अंदाज" }, lang)}
                           </span>
-                          <Badge variant="secondary">6-Month Curve</Badge>
+                          <Badge variant="secondary">
+                            {pickL10n({ en: "6-Month Curve", hi: "6 माह का ग्राफ", mr: "६ महिन्यांचा आलेख" }, lang)}
+                          </Badge>
                         </div>
                         <CardTitle className="text-base">
                           {pickL10n({ en: "Yield Growth & Profit Curve", hi: "उपज और मुनाफा प्रगति", mr: "उत्पादन व नफा आलेख" }, lang)}
@@ -360,7 +397,7 @@ export function FarmCharts({
                       </CardHeader>
                       <CardContent>
                         <ChartContainer config={yieldTrajectoryConfig} className="h-52 w-full">
-                          <ComposedChart data={GROWTH_PROJECTION_DATA} margin={{ top: 8, right: 10, left: -10, bottom: 0 }}>
+                          <ComposedChart data={growthProjectionData} margin={{ top: 8, right: 10, left: -10, bottom: 0 }}>
                             <CartesianGrid vertical={false} strokeDasharray="3 3" />
                             <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
                             <YAxis tickLine={false} axisLine={false} width={38} />
@@ -386,9 +423,12 @@ export function FarmCharts({
                       <CardHeader className="pb-2">
                         <div className="flex items-center justify-between">
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                            <Gauge className="h-3.5 w-3.5" /> Efficiency Rings
+                            <Gauge className="h-3.5 w-3.5" />
+                            {pickL10n({ en: "Efficiency Rings", hi: "दक्षता सूचक", mr: "कार्यक्षमता रिंग" }, lang)}
                           </span>
-                          <Badge variant="secondary">Live Score</Badge>
+                          <Badge variant="secondary">
+                            {pickL10n({ en: "Live Score", hi: "लाइव स्कोर", mr: "थेट गुण" }, lang)}
+                          </Badge>
                         </div>
                         <CardTitle className="text-base">
                           {pickL10n({ en: "Farm Resource Score", hi: "संसाधन दक्षता स्कोर", mr: "शेती कार्यक्षमता गुण" }, lang)}

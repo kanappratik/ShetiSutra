@@ -22,6 +22,8 @@ import {
   ChevronDown,
   Cpu,
   ShieldCheck,
+  Newspaper,
+  RefreshCw,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { apiRequest } from "@/lib/api";
@@ -30,6 +32,8 @@ import { KrishiChatbot } from "./KrishiChatbot";
 import { VoiceAssistant } from "./VoiceAssistant";
 import { MoreToolsModal } from "./MoreToolsModal";
 import { LocomotiveMotionProvider } from "./LocomotiveMotionProvider";
+import { LoadingSpinner } from "./ui/loading-animation";
+import { Badge } from "./ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +59,24 @@ interface HeaderNotif {
   createdAt: string;
 }
 
+interface DailyNewsItem {
+  id: string;
+  category: string;
+  title: string;
+  summary: string;
+  source: string;
+  url?: string;
+  publishedDate: string;
+}
+
+interface DailyNewsResponse {
+  date: string;
+  dateLabel: string;
+  lang?: string;
+  sourceType: string;
+  items: DailyNewsItem[];
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { farmer, token, adminSession, lang, setLang, theme, toggleTheme, online, logout, logoutAdmin } = useAuth();
   const pathname = usePathname();
@@ -63,6 +85,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifs, setNotifs] = useState<HeaderNotif[]>([]);
+  const [newsOpen, setNewsOpen] = useState(false);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [dailyNews, setDailyNews] = useState<DailyNewsResponse | null>(null);
+
+  const fetchDailyNews = async (force = false) => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (!force && dailyNews && dailyNews.date === todayIso && dailyNews.lang === lang) return;
+    setNewsLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        crop: farmer?.primaryCrop || "onion",
+        district: farmer?.district || "Maharashtra",
+        lang,
+      });
+      const res = await apiRequest<DailyNewsResponse>(`/api/advisory/news/daily?${qs.toString()}`);
+      if (res && Array.isArray(res.items)) {
+        setDailyNews(res);
+      }
+    } catch {
+      // ignore if offline
+    } finally {
+      setNewsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (newsOpen) {
+      void fetchDailyNews(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang, newsOpen]);
 
   useEffect(() => {
     const refreshHandler = () => {
@@ -175,11 +228,133 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             )}
 
+            {/* Daily Agriculture News Logo Trigger in Navbar */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifOpen(false);
+                  const next = !newsOpen;
+                  setNewsOpen(next);
+                  if (next) void fetchDailyNews();
+                }}
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#c3d9c9] bg-white text-[#0D2414] transition hover:border-[#19C765] dark:border-[#164028] dark:bg-[#070B08] dark:text-[#A5F02F]"
+                aria-label="Open Daily Agriculture News"
+                title={pickL10n({ en: "Daily Agri News", hi: "दैनिक कृषि समाचार", mr: "दैनिक शेती बातम्या" }, lang)}
+              >
+                <Newspaper className="h-4 w-4" />
+                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#19C765]" />
+              </button>
+
+              {newsOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[1px]"
+                    onClick={() => setNewsOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="fixed right-3 top-14 z-[70] w-[calc(100vw-1.5rem)] max-w-lg rounded-lg border border-[#c8ded0] bg-white p-4 shadow-2xl sm:right-6 dark:border-[#19C765]/50 dark:bg-[#070B08]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#c8ded0] pb-2.5 dark:border-[#164028]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Newspaper className="h-4 w-4 text-[#19C765]" />
+                        <span className="text-xs font-extrabold text-[#0D2414] dark:text-white">
+                          {pickL10n({ en: "Daily Agri News", hi: "दैनिक कृषि समाचार", mr: "दैनिक शेती बातम्या" }, lang)}
+                        </span>
+                        <Badge variant="default">
+                          {dailyNews?.dateLabel || new Date().toLocaleDateString()}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void fetchDailyNews(true)}
+                          disabled={newsLoading}
+                          className="inline-flex items-center gap-1 rounded-sm border border-[#164028] bg-[#000000] px-2 py-0.5 text-[10px] font-bold text-[#A5F02F] hover:border-[#A5F02F]"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${newsLoading ? "animate-spin" : ""}`} />
+                          {pickL10n({ en: "Refresh", hi: "ताज़ा करें", mr: "ताज्या करा" }, lang)}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewsOpen(false)}
+                          className="rounded-sm border border-[#164028] bg-[#000000] px-2 py-0.5 text-[10px] font-bold text-[#C4D6CA] hover:text-white"
+                        >
+                          {pickL10n({ en: "Close", hi: "बंद करें", mr: "बंद करा" }, lang)}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 max-h-[65vh] space-y-2.5 overflow-y-auto pr-1">
+                      {newsLoading ? (
+                        <LoadingSpinner
+                          compact
+                          label={pickL10n(
+                            {
+                              en: "Loading today's agriculture news...",
+                              hi: "आज के कृषि समाचार लोड हो रहे हैं...",
+                              mr: "आजच्या शेती बातम्या लोड होत आहेत...",
+                            },
+                            lang
+                          )}
+                        />
+                      ) : !dailyNews || dailyNews.items.length === 0 ? (
+                        <p className="py-6 text-center text-xs text-[#4b6352] dark:text-[#8aa393]">
+                          {pickL10n(
+                            {
+                              en: "No agriculture news loaded yet.",
+                              hi: "अभी कोई समाचार उपलब्ध नहीं है।",
+                              mr: "सध्या कोणतीही बातमी उपलब्ध नाही.",
+                            },
+                            lang
+                          )}
+                        </p>
+                      ) : (
+                        dailyNews.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="rounded-md border border-[#c8ded0] bg-[#f4f8f5] p-3 text-xs dark:border-[#164028] dark:bg-[#000000]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="rounded-sm bg-[#A5F02F] px-1.5 py-0.5 text-[10px] font-bold text-[#000000]">
+                                {item.category}
+                              </span>
+                              <span className="text-[10px] text-[#789582]">{item.publishedDate}</span>
+                            </div>
+                            <div className="mt-1.5 font-extrabold text-[#0D2414] dark:text-white">
+                              {item.title}
+                            </div>
+                            <p className="mt-1 text-[11px] leading-relaxed text-[#36503e] dark:text-[#C4D6CA]">
+                              {item.summary}
+                            </p>
+                            <div className="mt-2 flex items-center justify-between text-[10px] text-[#789582]">
+                              <span>{item.source}</span>
+                              {item.url && (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-0.5 font-bold text-[#19C765] hover:underline dark:text-[#A5F02F]"
+                                >
+                                  {pickL10n({ en: "Read", hi: "पढ़ें", mr: "वाचा" }, lang)}
+                                  <ArrowUpRight className="h-3 w-3" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
             {/* Notification Center Bell & Fixed High-Z Popup Panel (always clickable) */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => {
+                  setNewsOpen(false);
                   const next = !notifOpen;
                   setNotifOpen(next);
                   if (next && token) {
@@ -190,7 +365,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }}
                 className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#c3d9c9] bg-white text-[#0D2414] transition hover:border-[#19C765] dark:border-[#164028] dark:bg-[#070B08] dark:text-[#A5F02F]"
                 aria-label="Open Notifications Panel"
-                title="Notifications (Email Alerts & OTP)"
+                title={pickL10n({ en: "Notifications", hi: "सूचनाएँ", mr: "सूचना" }, lang)}
               >
                 <Bell className="h-4 w-4" />
                 {notifs.length > 0 && (
@@ -210,7 +385,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="fixed right-3 top-14 z-[70] w-[calc(100vw-1.5rem)] max-w-sm rounded-md border border-[#c8ded0] bg-white p-3.5 shadow-2xl sm:right-6 dark:border-[#19C765]/50 dark:bg-[#070B08]">
                     <div className="flex items-center justify-between border-b border-[#c8ded0] pb-2 dark:border-[#164028]">
                       <span className="text-xs font-extrabold text-[#0D2414] dark:text-white">
-                        Notifications ({notifs.length})
+                        {pickL10n({ en: "Notifications", hi: "सूचनाएँ", mr: "सूचना" }, lang)} ({notifs.length})
                       </span>
                       <div className="flex items-center gap-2">
                         {token && (
@@ -223,7 +398,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             }}
                             className="rounded-sm border border-[#164028] bg-[#000000] px-2 py-0.5 text-[10px] font-bold text-[#A5F02F] hover:border-[#A5F02F]"
                           >
-                            Refresh
+                            {pickL10n({ en: "Refresh", hi: "ताज़ा करें", mr: "ताज्या करा" }, lang)}
                           </button>
                         )}
                         <button
@@ -232,7 +407,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           className="rounded-sm border border-[#164028] bg-[#000000] px-2 py-0.5 text-[10px] font-bold text-[#C4D6CA] hover:text-white"
                           aria-label="Close notifications"
                         >
-                          Close
+                          {pickL10n({ en: "Close", hi: "बंद करें", mr: "बंद करा" }, lang)}
                         </button>
                       </div>
                     </div>
@@ -240,19 +415,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       {!token ? (
                         <div className="space-y-2 py-4 text-center">
                           <p className="text-xs text-[#4b6352] dark:text-[#A7B9AC]">
-                            Sign in or register to receive OTPs, weather alerts, and farm updates.
+                            {pickL10n(
+                              {
+                                en: "Sign in or register to receive OTPs, weather alerts, and farm updates.",
+                                hi: "OTP, मौसम अलर्ट और खेती अपडेट पाने के लिए लॉगिन करें।",
+                                mr: "OTP, हवामान अलर्ट आणि शेती माहिती मिळवण्यासाठी लॉगिन करा.",
+                              },
+                              lang
+                            )}
                           </p>
                           <Link
                             href="/login"
                             onClick={() => setNotifOpen(false)}
                             className="btn-lime min-h-0 inline-flex px-4 py-1.5 text-xs"
                           >
-                            Login / Register
+                            {pickL10n({ en: "Login / Register", hi: "लॉगिन / रजिस्टर", mr: "लॉगिन / नोंदणी" }, lang)}
                           </Link>
                         </div>
                       ) : notifs.length === 0 ? (
                         <p className="py-4 text-center text-xs text-[#4b6352] dark:text-[#8aa393]">
-                          No alerts recorded yet.
+                          {pickL10n({ en: "No alerts recorded yet.", hi: "अभी कोई अलर्ट नहीं है।", mr: "अद्याप कोणतीही सूचना नाही." }, lang)}
                         </p>
                       ) : (
                         notifs.slice(0, 10).map((n) => (

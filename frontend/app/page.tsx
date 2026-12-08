@@ -8,28 +8,22 @@ import {
   Bell,
   FileText,
   ArrowUpRight,
-  ChevronDown,
-  Newspaper,
   MapPin,
   SlidersHorizontal,
   RefreshCw,
-  Cpu,
   TrendingUp,
   Sparkles,
   CheckCircle2,
-  MessageSquare,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { apiRequest, mutateWithOfflineQueue } from "@/lib/api";
-import { CROPS, L10n, pickL10n, UI_TEXT } from "@/lib/i18n";
+import { apiRequest } from "@/lib/api";
+import { CROPS, L10n, pickL10n } from "@/lib/i18n";
 import { openPrintableFarmReport } from "@/lib/report";
 import { saveSnapshot } from "@/lib/offline";
-import { FarmInputPlanner } from "@/components/FarmInputPlanner";
 import { FarmCharts } from "@/components/FarmCharts";
 import { SeedToHarvestHero } from "@/components/SeedToHarvestHero";
-import { LoadingSpinner, PageLoadingView } from "@/components/ui/loading-animation";
-import { Badge } from "@/components/ui/badge";
-import { AnimatePresence, motion } from "framer-motion";
+import { PageLoadingView } from "@/components/ui/loading-animation";
+import { motion } from "framer-motion";
 
 interface OverviewData {
   hasData?: boolean;
@@ -92,25 +86,6 @@ interface AiBriefSummary {
   recommendations?: { id: number; category: string; recommendation: L10n; suggestedAction?: string }[];
 }
 
-interface DailyNewsItem {
-  id: string;
-  category: string;
-  title: string;
-  summary: string;
-  source: string;
-  url?: string;
-  publishedDate: string;
-}
-
-interface DailyNewsResponse {
-  date: string;
-  dateLabel: string;
-  sourceType: string;
-  cropFocus: string;
-  region: string;
-  items: DailyNewsItem[];
-}
-
 const DAILY_TIPS: L10n[] = [
   {
     en: "Tip of the Day: Irrigate early morning (5–8 AM) or dusk to cut evaporation losses by up to 28%.",
@@ -147,9 +122,6 @@ export default function DashboardPage() {
   const [autoSyncing, setAutoSyncing] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [tipIndex, setTipIndex] = useState(0);
-  const [newsOpen, setNewsOpen] = useState(false);
-  const [newsLoading, setNewsLoading] = useState(false);
-  const [dailyNews, setDailyNews] = useState<DailyNewsResponse | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -302,49 +274,19 @@ export default function DashboardPage() {
     }
   };
 
-  const fetchDailyNews = async (force = false) => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    if (!force && dailyNews && dailyNews.date === todayIso) return;
-    setNewsLoading(true);
-    try {
-      const qs = new URLSearchParams({
-        crop: quickCrop || farmer?.primaryCrop || "onion",
-        district: farmer?.district || "Maharashtra",
-        lang,
-      });
-      const res = await apiRequest<DailyNewsResponse>(`/api/advisory/news/daily?${qs.toString()}`);
-      if (res && Array.isArray(res.items)) {
-        setDailyNews(res);
-      }
-    } catch {
-      // ignore if offline
-    } finally {
-      setNewsLoading(false);
-    }
-  };
-
-  const toggleDailyNews = () => {
-    const next = !newsOpen;
-    setNewsOpen(next);
-    if (next) {
-      void fetchDailyNews();
-    }
-  };
-
-  const toggleTask = async (task: FarmTask) => {
-    const nextStatus = task.status === "completed" ? "pending" : "completed";
-    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
-    await mutateWithOfflineQueue(
-      `/api/advisory/tasks/${task.id}`,
-      "PUT",
-      { status: nextStatus },
-      `Task -> ${nextStatus}`
-    );
-    refreshPending();
-  };
-
   if (!ready) {
-    return <PageLoadingView label="Loading ShetiSutra Farm Intelligence..." />;
+    return (
+      <PageLoadingView
+        label={pickL10n(
+          {
+            en: "Loading ShetiSutra Farm Intelligence...",
+            hi: "शेतीसूत्र स्मार्ट कृषि डैशबोर्ड लोड हो रहा है...",
+            mr: "शेतीसूत्र स्मार्ट शेती डॅशबोर्ड लोड होत आहे...",
+          },
+          lang
+        )}
+      />
+    );
   }
 
   return (
@@ -403,9 +345,11 @@ export default function DashboardPage() {
                   <MapPin className="h-3 w-3 text-[#A5F02F]" />
                   {[farmer.village, farmer.district || "Pune"].filter(Boolean).join(", ")}
                 </span>
-                <span className="rounded-sm border border-white/15 bg-[#070B08] px-3 py-1">{farmer.farmAreaAcres ?? 2} acres</span>
+                <span className="rounded-sm border border-white/15 bg-[#070B08] px-3 py-1">
+                  {farmer.farmAreaAcres ?? 2} {pickL10n({ en: "acres", hi: "एकड़", mr: "एकर" }, lang)}
+                </span>
                 <span className="rounded-sm border border-white/15 bg-[#070B08] px-3 py-1 font-bold capitalize text-[#A5F02F]">
-                  {farmer.primaryCrop || "onion"}
+                  {pickL10n(CROPS.find((c) => c.id === farmer.primaryCrop)?.label || { en: farmer.primaryCrop || "onion", hi: farmer.primaryCrop || "प्याज", mr: farmer.primaryCrop || "कांदा" }, lang)}
                 </span>
               </div>
             )}
@@ -422,21 +366,6 @@ export default function DashboardPage() {
                   </span>
                 </Link>
               )}
-
-              <button
-                type="button"
-                onClick={toggleDailyNews}
-                aria-expanded={newsOpen}
-                className="inline-flex h-10 items-center gap-2 rounded-sm bg-[#A5F02F] pl-3.5 pr-1.5 text-xs font-extrabold text-[#050805] shadow-lg transition hover:bg-[#b7f655]"
-              >
-                <Newspaper className="h-3.5 w-3.5" />
-                <span>{pickL10n({ en: "Daily Agri News", hi: "दैनिक कृषि समाचार", mr: "दैनिक शेती बातम्या" }, lang)}</span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-sm bg-[#050805] text-[#A5F02F]">
-                  <ChevronDown
-                    className={`h-4 w-4 transition-transform duration-200 ${newsOpen ? "rotate-180" : ""}`}
-                  />
-                </span>
-              </button>
 
               {token && (
                 <button
@@ -456,7 +385,7 @@ export default function DashboardPage() {
                   className="inline-flex h-10 items-center gap-1.5 rounded-sm border border-white/25 bg-[#050805] px-4 text-xs font-semibold text-white hover:border-white"
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  PDF
+                  {pickL10n({ en: "PDF Report", hi: "PDF रिपोर्ट", mr: "PDF अहवाल" }, lang)}
                 </button>
               )}
             </div>
@@ -501,23 +430,31 @@ export default function DashboardPage() {
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-sm bg-[#143B25] px-2 py-0.5 text-[10px] font-bold text-[#A5F02F]">
                   <CheckCircle2 className="h-3 w-3" />
-                  {analytics?.healthScore ? `Score ${analytics.healthScore}%` : "AI Active"}
+                  {analytics?.healthScore
+                    ? `${pickL10n({ en: "Score", hi: "स्कोर", mr: "गुण" }, lang)} ${analytics.healthScore}%`
+                    : pickL10n({ en: "AI Active", hi: "AI सक्रिय", mr: "AI सक्रिय" }, lang)}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <Link href="/weather" className="rounded-sm border border-[#163621] bg-black/80 p-2.5 hover:border-[#A5F02F] transition">
-                  <div className="text-[10px] text-[#789582]">Weather &amp; Spray</div>
+                  <div className="text-[10px] text-[#789582]">
+                    {pickL10n({ en: "Weather & Spray", hi: "मौसम व छिड़काव", mr: "हवामान व फवारणी" }, lang)}
+                  </div>
                   <div className="mt-0.5 text-sm font-extrabold text-white">
                     {weather?.current?.tempC != null ? `${weather.current.tempC}°C` : "28°C"} •{" "}
                     <span className="text-[#19C765]">
-                      {weather?.sprayWindow?.suitable ? "Safe Spray" : "Check City"}
+                      {weather?.sprayWindow?.suitable
+                        ? pickL10n({ en: "Safe Spray", hi: "सुरक्षित समय", mr: "योग्य वेळ" }, lang)
+                        : pickL10n({ en: "Check City", hi: "शहर देखें", mr: "शहर पहा" }, lang)}
                     </span>
                   </div>
                 </Link>
 
                 <Link href="/marketplace" className="rounded-sm border border-[#163621] bg-black/80 p-2.5 hover:border-[#A5F02F] transition">
-                  <div className="text-[10px] text-[#789582]">AI Mandi Check</div>
+                  <div className="text-[10px] text-[#789582]">
+                    {pickL10n({ en: "AI Mandi Check", hi: "AI मंडी भाव", mr: "AI बाजारभाव" }, lang)}
+                  </div>
                   <div className="mt-0.5 flex items-center gap-1 text-sm font-extrabold text-[#A5F02F]">
                     <TrendingUp className="h-3.5 w-3.5" />
                     {pickL10n({ en: "Live AI Rates", hi: "AI भाव देखें", mr: "AI भाव पहा" }, lang)}
@@ -538,106 +475,13 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Expandable Daily Agriculture & Farming News Feed (Updated Daily) */}
-        <AnimatePresence initial={false}>
-          {newsOpen && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.25 }}
-              className="relative z-10 mt-5 overflow-hidden"
-            >
-              <div className="rounded-lg border border-[#19C765]/40 bg-[#070E09]/95 p-4 backdrop-blur-md space-y-3 shadow-2xl">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#164028] pb-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Newspaper className="h-4 w-4 text-[#A5F02F]" />
-                    <span className="text-sm font-extrabold text-white">
-                      {pickL10n({ en: "Daily Agriculture & Farming News", hi: "दैनिक कृषि व खेती समाचार", mr: "दैनिक शेती आणि कृषी बातम्या" }, lang)}
-                    </span>
-                    <Badge variant="default">
-                      {dailyNews?.dateLabel || new Date().toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", year: "numeric" })}
-                    </Badge>
-                    {dailyNews?.sourceType && (
-                      <Badge variant="secondary">{dailyNews.sourceType}</Badge>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void fetchDailyNews(true)}
-                    disabled={newsLoading}
-                    className="inline-flex items-center gap-1 rounded-sm border border-[#164028] bg-black px-2.5 py-1 text-[11px] font-bold text-[#A5F02F] hover:border-[#A5F02F]"
-                  >
-                    <RefreshCw className={`h-3 w-3 ${newsLoading ? "animate-spin" : ""}`} />
-                    {pickL10n({ en: "Refresh Today", hi: "ताज़ा करें", mr: "ताज्या करा" }, lang)}
-                  </button>
-                </div>
-
-                {newsLoading && !dailyNews ? (
-                  <LoadingSpinner compact label="Fetching today's agriculture & farming news..." />
-                ) : !dailyNews || dailyNews.items.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-[#8aa393]">
-                    {pickL10n({ en: "No daily farming bulletins available right now.", hi: "अभी कोई समाचार उपलब्ध नहीं है।", mr: "सध्या कोणतीही बातमी उपलब्ध नाही." }, lang)}
-                  </p>
-                ) : (
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {dailyNews.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex flex-col justify-between rounded-md border border-[#164028] bg-black/80 p-3 text-xs transition hover:border-[#A5F02F]"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="rounded bg-[#143B25] px-2 py-0.5 text-[10px] font-bold text-[#A5F02F]">
-                              {item.category}
-                            </span>
-                            <span className="text-[10px] text-[#789582]">{item.publishedDate}</span>
-                          </div>
-                          <h3 className="font-bold leading-snug text-white">{item.title}</h3>
-                          <p className="text-[11px] leading-relaxed text-[#A7B9AC]">{item.summary}</p>
-                        </div>
-                        <div className="mt-2.5 flex items-center justify-between border-t border-[#163621] pt-2 text-[10px] text-[#789582]">
-                          <span>{item.source}</span>
-                          {item.url && (
-                            <a
-                              href={item.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-0.5 font-bold text-[#A5F02F] hover:underline"
-                            >
-                              Read <ArrowUpRight className="h-3 w-3" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         {/* Animated Seed-to-Harvest Farm Lifecycle inside Hero Section */}
         <div className="relative z-10">
           <SeedToHarvestHero crop={quickCrop} lang={lang} />
         </div>
       </motion.section>
 
-      {/* 2. Smart Seed Rate, 50kg Bag & Companion Bio-Shield Calculator */}
-      <motion.section
-        initial={{ opacity: 0, y: 14 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.15 }}
-        transition={{ duration: 0.35 }}
-        data-scroll
-        data-scroll-speed="0.03"
-        className="space-y-4"
-      >
-        <FarmInputPlanner lang={lang} initialCrop={quickCrop} initialAcres={quickAcres} />
-      </motion.section>
-
-      {/* 3. Fresh Visual Analytics Studio (6 Interactive Charts) */}
+      {/* 2. Fresh Visual Analytics Studio (5 Interactive Charts) */}
       <FarmCharts
         weatherDays={weather?.days}
         irrigationSchedule={irrPlan?.schedule}

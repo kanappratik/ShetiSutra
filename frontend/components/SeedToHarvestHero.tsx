@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Pause, Play, Sprout, ArrowUpRight } from "lucide-react";
-import { Lang, L10n, pickL10n } from "@/lib/i18n";
+import { CROPS, Lang, L10n, pickL10n } from "@/lib/i18n";
 
 interface StageSpec {
   id: string;
@@ -127,7 +127,7 @@ export function SeedToHarvestHero({ crop, lang }: { crop?: string; lang: Lang })
             )}
           </span>
           <span className="text-[11px] font-semibold capitalize text-[#C4D6CA]">
-            {crop || "onion"} • {pickL10n(current.days, lang)}
+            {pickL10n(CROPS.find((c) => c.id === crop)?.label || { en: crop || "onion", hi: crop || "प्याज", mr: crop || "कांदा" }, lang)} • {pickL10n(current.days, lang)}
           </span>
         </div>
 

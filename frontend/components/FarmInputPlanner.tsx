@@ -221,7 +221,9 @@ export function FarmInputPlanner({
         <div className="flex items-center gap-3 rounded-sm border border-[#c8ded0] bg-[#f4f9f5] px-3 py-2 dark:border-[#163621] dark:bg-[#050805]">
           <span className="shrink-0 text-xs font-bold text-[#36503e] dark:text-[#C4D6CA]">
             {pickL10n({ en: "Area:", hi: "खेत:", mr: "क्षेत्र:" }, lang)}{" "}
-            <strong className="text-[#15803d] dark:text-[#A5F02F]">{acres} ac</strong>
+            <strong className="text-[#15803d] dark:text-[#A5F02F]">
+              {acres} {pickL10n({ en: "ac", hi: "एकड़", mr: "एकर" }, lang)}
+            </strong>
           </span>
           <input
             type="range"
@@ -242,7 +244,9 @@ export function FarmInputPlanner({
             <Sprout className="h-3 w-3" />
             {pickL10n({ en: "Seed Needed", hi: "कुल बीज", mr: "लागणारे बियाणे" }, lang)}
           </div>
-          <div className="mt-1 text-base font-black text-[#0D2414] dark:text-white">{totalSeed} kg</div>
+          <div className="mt-1 text-base font-black text-[#0D2414] dark:text-white">
+            {totalSeed} {pickL10n({ en: "kg", hi: "किलो", mr: "किलो" }, lang)}
+          </div>
         </div>
 
         <div className="rounded-sm border border-[#c8ded0] bg-[#f4f9f5] p-3 dark:border-[#163621] dark:bg-[#050805]">
@@ -260,7 +264,7 @@ export function FarmInputPlanner({
                 }}
                 className="text-[9px] font-extrabold text-[#19C765] hover:underline"
               >
-                Reset
+                {pickL10n({ en: "Reset", hi: "रीसेट", mr: "रीसेट" }, lang)}
               </button>
             )}
           </div>
@@ -286,23 +290,37 @@ export function FarmInputPlanner({
               onChange={(e) => setPlantCm(Math.max(2, Number(e.target.value) || spec.defaultPlantCm))}
               className="w-14 rounded border border-[#c8ded0] bg-white px-1.5 py-0.5 text-center text-xs font-extrabold text-[#0D2414] focus:border-[#19C765] focus:outline-none dark:border-[#164028] dark:bg-[#0B120D] dark:text-white"
             />
-            <span className="text-[11px] font-bold text-[#789582]">cm</span>
+            <span className="text-[11px] font-bold text-[#789582]">
+              {pickL10n({ en: "cm", hi: "सेमी", mr: "सेमी" }, lang)}
+            </span>
           </div>
         </div>
 
         <div className="rounded-sm border border-[#c8ded0] bg-[#f4f9f5] p-3 dark:border-[#163621] dark:bg-[#050805]">
-          <div className="text-[10px] font-bold uppercase text-[#789582]">Urea (50kg)</div>
-          <div className="mt-1 text-base font-black text-[#15803d] dark:text-[#A5F02F]">{ureaBags} Bags</div>
+          <div className="text-[10px] font-bold uppercase text-[#789582]">
+            {pickL10n({ en: "Urea (50kg)", hi: "यूरिया (50kg)", mr: "युरिया (५० किलो)" }, lang)}
+          </div>
+          <div className="mt-1 text-base font-black text-[#15803d] dark:text-[#A5F02F]">
+            {ureaBags} {pickL10n({ en: "Bags", hi: "बोरी", mr: "गोण्या" }, lang)}
+          </div>
         </div>
 
         <div className="rounded-sm border border-[#c8ded0] bg-[#f4f9f5] p-3 dark:border-[#163621] dark:bg-[#050805]">
-          <div className="text-[10px] font-bold uppercase text-[#789582]">DAP (50kg)</div>
-          <div className="mt-1 text-base font-black text-[#0D2414] dark:text-white">{dapBags} Bags</div>
+          <div className="text-[10px] font-bold uppercase text-[#789582]">
+            {pickL10n({ en: "DAP (50kg)", hi: "DAP (50kg)", mr: "DAP (५० किलो)" }, lang)}
+          </div>
+          <div className="mt-1 text-base font-black text-[#0D2414] dark:text-white">
+            {dapBags} {pickL10n({ en: "Bags", hi: "बोरी", mr: "गोण्या" }, lang)}
+          </div>
         </div>
 
         <div className="rounded-sm border border-[#c8ded0] bg-[#f4f9f5] p-3 dark:border-[#163621] dark:bg-[#050805]">
-          <div className="text-[10px] font-bold uppercase text-[#789582]">MOP Potash (50kg)</div>
-          <div className="mt-1 text-base font-black text-[#0D2414] dark:text-white">{mopBags} Bags</div>
+          <div className="text-[10px] font-bold uppercase text-[#789582]">
+            {pickL10n({ en: "MOP Potash (50kg)", hi: "MOP पोटाश (50kg)", mr: "MOP पालाश (५० किलो)" }, lang)}
+          </div>
+          <div className="mt-1 text-base font-black text-[#0D2414] dark:text-white">
+            {mopBags} {pickL10n({ en: "Bags", hi: "बोरी", mr: "गोण्या" }, lang)}
+          </div>
         </div>
       </div>
 

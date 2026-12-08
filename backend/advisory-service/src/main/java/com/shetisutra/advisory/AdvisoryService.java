@@ -1057,35 +1057,48 @@ public class AdvisoryService {
     return body;
   }
 
-  // ---- Daily Agriculture & Farming News Feed (updates daily by IST date) ----
+  // ---- Daily Agriculture & Farming News Feed (updates daily by IST date, supports mr/hi/en) ----
 
   public Map<String, Object> getDailyAgriNews(String crop, String district, String lang) {
     LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
     String cropClean = (crop == null || crop.isBlank()) ? "onion" : crop.trim().toLowerCase(Locale.ROOT);
     String distClean = (district == null || district.isBlank()) ? "Maharashtra" : district.trim();
+    String langClean = "mr".equalsIgnoreCase(lang) ? "mr" : ("hi".equalsIgnoreCase(lang) ? "hi" : "en");
     String dateIso = today.toString();
-    String dateLabel = today.format(DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH));
+    Locale dateLoc = switch (langClean) {
+      case "mr" -> Locale.forLanguageTag("mr-IN");
+      case "hi" -> Locale.forLanguageTag("hi-IN");
+      default -> Locale.ENGLISH;
+    };
+    String dateLabel = today.format(DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", dateLoc));
 
-    String cacheKey = "agri:news:daily:" + dateIso + ":" + cropClean;
+    String cacheKey = "agri:news:daily:" + dateIso + ":" + cropClean + ":" + langClean;
     Map<String, Object> cached = readCache(cacheKey);
     if (cached != null && !cached.isEmpty()) {
       return cached;
     }
 
-    List<Map<String, Object>> items = new ArrayList<>(fetchLiveAgriRss(dateLabel));
+    List<Map<String, Object>> items = new ArrayList<>(fetchLiveAgriRss(dateLabel, langClean));
     boolean liveFeed = !items.isEmpty();
 
-    // Supplement or provide full day-rotated curated agriculture & farming bulletins for today
-    List<Map<String, Object>> rotated = curatedDailyNewsForDate(today, cropClean, distClean, dateLabel);
+    // Supplement or provide full day-rotated curated agriculture & farming bulletins for today in chosen language
+    List<Map<String, Object>> rotated = curatedDailyNewsForDate(today, cropClean, distClean, dateLabel, langClean);
     for (Map<String, Object> item : rotated) {
       if (items.size() >= 6) break;
       items.add(item);
     }
 
+    String sourceLabel = switch (langClean) {
+      case "mr" -> liveFeed ? "थेट कृषी बातम्या + दैनिक डेस्क" : "दैनिक कृषी डेस्क (" + dateIso + ")";
+      case "hi" -> liveFeed ? "लाइव कृषि समाचार + दैनिक डेस्क" : "दैनिक कृषि डेस्क (" + dateIso + ")";
+      default -> liveFeed ? "Live Agri RSS + Daily Desk" : "Daily Agri Desk (" + dateIso + ")";
+    };
+
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("date", dateIso);
     out.put("dateLabel", dateLabel);
-    out.put("sourceType", liveFeed ? "Live Agri RSS + Daily Desk" : "Daily Agri Desk (" + dateIso + ")");
+    out.put("lang", langClean);
+    out.put("sourceType", sourceLabel);
     out.put("cropFocus", cropClean);
     out.put("region", distClean);
     out.put("updatedAt", Instant.now().toString());
@@ -1099,15 +1112,20 @@ public class AdvisoryService {
     return out;
   }
 
-  private List<Map<String, Object>> fetchLiveAgriRss(String dateLabel) {
+  private List<Map<String, Object>> fetchLiveAgriRss(String dateLabel, String langClean) {
     List<Map<String, Object>> out = new ArrayList<>();
     try {
+      String rssUrl = switch (langClean) {
+        case "mr" -> "https://news.google.com/rss/search?q=%E0%A4%B6%E0%A5%87%E0%A4%A4%E0%A5%80+%E0%A4%AA%E0%A5%80%E0%A4%95+%E0%A4%AC%E0%A4%BE%E0%A4%9C%E0%A4%BE%E0%A4%B0%E0%A4%AD%E0%A4%BE%E0%A4%B5+%E0%A4%95%E0%A5%83%E0%A4%B7%E0%A5%80&hl=mr&gl=IN&ceid=IN:mr";
+        case "hi" -> "https://news.google.com/rss/search?q=%E0%A4%96%E0%A5%87%E0%A4%A4%E0%A5%80+%E0%A4%AB%E0%A4%B8%E0%A4%B2+%E0%A4%AE%E0%A4%82%E0%A4%A1%E0%A5%80+%E0%A4%95%E0%A5%83%E0%A4%B7%E0%A4%BF&hl=hi&gl=IN&ceid=IN:hi";
+        default -> "https://news.google.com/rss/search?q=Indian+agriculture+farming+crops+mandi&hl=en-IN&gl=IN&ceid=IN:en";
+      };
       HttpClient client = HttpClient.newBuilder()
           .connectTimeout(Duration.ofMillis(2200))
           .followRedirects(HttpClient.Redirect.NORMAL)
           .build();
       HttpRequest req = HttpRequest.newBuilder()
-          .uri(URI.create("https://news.google.com/rss/search?q=Indian+agriculture+farming+crops+mandi&hl=en-IN&gl=IN&ceid=IN:en"))
+          .uri(URI.create(rssUrl))
           .timeout(Duration.ofMillis(2500))
           .header("User-Agent", "ShetiSutra/1.0")
           .GET()
@@ -1123,6 +1141,11 @@ public class AdvisoryService {
       Document doc = dbf.newDocumentBuilder()
           .parse(new ByteArrayInputStream(resp.body().getBytes(StandardCharsets.UTF_8)));
       NodeList nodes = doc.getElementsByTagName("item");
+      String liveCat = switch (langClean) {
+        case "mr" -> "ताज्या कृषी बातम्या";
+        case "hi" -> "ताज़ा कृषि समाचार";
+        default -> "Live Agri News";
+      };
       for (int i = 0; i < Math.min(nodes.getLength(), 5); i++) {
         if (!(nodes.item(i) instanceof Element el)) continue;
         String title = tagText(el, "title");
@@ -1131,9 +1154,13 @@ public class AdvisoryService {
         if (title.isBlank()) continue;
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", "rss-" + i);
-        item.put("category", "Live Agri News");
+        item.put("category", liveCat);
         item.put("title", title);
-        item.put("summary", "Published for " + dateLabel + (source.isBlank() ? "" : " via " + source) + ".");
+        item.put("summary", switch (langClean) {
+          case "mr" -> dateLabel + " रोजी प्रकाशित" + (source.isBlank() ? "." : " • " + source + ".");
+          case "hi" -> dateLabel + " को प्रकाशित" + (source.isBlank() ? "।" : " • " + source + "।");
+          default -> "Published for " + dateLabel + (source.isBlank() ? "" : " via " + source) + ".";
+        });
         item.put("source", source.isBlank() ? "Agri News Wire" : source);
         item.put("url", link);
         item.put("publishedDate", dateLabel);
@@ -1152,16 +1179,37 @@ public class AdvisoryService {
   }
 
   private List<Map<String, Object>> curatedDailyNewsForDate(
-      LocalDate today, String crop, String district, String dateLabel) {
+      LocalDate today, String crop, String district, String dateLabel, String langClean) {
     String cropCap = crop.substring(0, 1).toUpperCase(Locale.ROOT) + crop.substring(1);
-    String[][] pool = {
+    String cropMr = switch (crop) {
+      case "onion" -> "कांदा";
+      case "potato" -> "बटाटा";
+      case "sugarcane" -> "ऊस";
+      case "soybean" -> "सोयाबीन";
+      case "cotton" -> "कापूस";
+      case "wheat" -> "गहू";
+      case "tomato" -> "टोमॅटो";
+      default -> cropCap;
+    };
+    String cropHi = switch (crop) {
+      case "onion" -> "प्याज";
+      case "potato" -> "आलू";
+      case "sugarcane" -> "गन्ना";
+      case "soybean" -> "सोयाबीन";
+      case "cotton" -> "कपास";
+      case "wheat" -> "गेहूँ";
+      case "tomato" -> "टमाटर";
+      default -> cropCap;
+    };
+
+    String[][] poolEn = {
       {"Mandi & MSP", cropCap + " Arrivals Steady Across " + district + " & Western APMC Mandis Today",
         "Graded lots and low-moisture produce fetched a 10–14% premium in morning auctions on " + dateLabel + ".", "Agmarknet Desk"},
       {"Govt Schemes", "PM-KISAN & Drip Micro-Irrigation Subsidy Window Update for " + dateLabel,
         "Verified 7/12 Satbara farmers can sync Aadhaar e-KYC and apply directly for 55–80% Per Drop More Crop subsidy.", "Krishi Vibhag"},
       {"Weather & Spray", "Calm Morning Wind Window Favoring Foliar & Micronutrient Sprays in " + district,
         "Agronomy bulletin advises completing preventive fungicide and neem oil sprays before 9:30 AM to maximize leaf absorption.", "IMD AgroMet"},
-      {"Crop Advisory", "ICAR " + cropCap + " Nutrition & Split Nitrogen Advisory for " + today.getMonth().toString().substring(0, 3) + " Season",
+      {"Crop Advisory", "ICAR " + cropCap + " Nutrition & Split Nitrogen Advisory for Current Season",
         "Pairing Soil Health Card NPK doses with bio-slurry improves root uptake and reduces urea leaching by up to 22%.", "ICAR KVK"},
       {"Crop Insurance", "PMFBY Weather & Unseasonal Hail Claim 72-Hour Intimation Reminder",
         "Farmers experiencing localized hail or heavy showers can upload geotagged crop photos inside Insurance Assistant.", "PMFBY Desk"},
@@ -1175,12 +1223,60 @@ public class AdvisoryService {
         "Crop-stage ET-based irrigation prevents root hypoxia while conserving groundwater tables during peak sunlight.", "Water Mission"}
     };
 
+    String[][] poolMr = {
+      {"बाजारभाव व MSP", "आज " + district + " आणि प्रमुख बाजार समित्यांमध्ये " + cropMr + " आवक व दर स्थिर",
+        dateLabel + " रोजी सकाळच्या लिलावात प्रतवारी केलेल्या व कोरड्या मालाला १०–१४% जादा दर मिळाला.", "अॅगमार्कनेट डेस्क"},
+      {"सरकारी योजना", "पीएम-किसान व ठिबक सिंचन अनुदान अर्जाची आजची माहिती (" + dateLabel + ")",
+        "७/१२ व आधार ई-केवायसी पूर्ण असलेल्या शेतकऱ्यांना सूक्ष्म सिंचनावर ५५–८०% अनुदान थेट मिळू शकते.", "कृषी विभाग"},
+      {"हवामान व फवारणी", district + " मध्ये सकाळच्या शांत वाऱ्यात फवारणीसाठी अनुकूल हवामान",
+        "कृषी हवामान केंद्रानुसार बुरशीनाशक व निंबोळी अर्काची फवारणी सकाळी ९:३० पूर्वी करणे फायदेशीर ठरेल.", "IMD कृषी हवामान"},
+      {"पीक सल्ला", "ICAR तर्फे " + cropMr + " पिकासाठी नत्र व सूक्ष्म अन्नद्रव्य व्यवस्थापन सल्ला",
+        "माती आरोग्य पत्रिकेनुसार NPK आणि जीवामृत वापरल्यास मुळांची शोषण क्षमता २२% पर्यंत वाढते.", "ICAR KVK"},
+      {"पीक विमा", "PMFBY अवकाळी पाऊस व गारपीट नुकसानीची ७२ तासांत पूर्वसूचना",
+        "नुकसान झाल्यास शेतकऱ्यांनी विमा सहाय्यकात तात्काळ फोटो व तक्रार नोंदवावी.", "PMFBY डेस्क"},
+      {"कृषी तंत्रज्ञान", "किसान ड्रोन नॅनो-युरिया फवारणी आणि सौर कृषी पंप गट विस्तार",
+        "शेतकरी उत्पादक कंपन्यांमार्फत ड्रोन भाडेतत्त्वावर व सौर पंप अनुदान मोहीम सुरू आहे.", "अॅग्रीटेक भारत"},
+      {"माती व खते", "सेंद्रिय कर्ब आणि जैविक खतांच्या वापरात १८% वाढ",
+        "PSB + अॅझोटोबॅक्टर व गांडूळ खत वापरल्याने जमिनीची सुपीकता व उत्पादन दर्जा सुधारतो.", "मृदा आरोग्य अभियान"},
+      {"साठवणूक व निर्यात", cropMr + " व भाजीपाला टिकवणूक क्षमता वाढवण्यासाठी प्रतवारी मार्गदर्शन",
+        "योग्य सुकवणी व हवेशीर चाळ पद्धतीमुळे विक्रीपूर्वी होणारे नुकसान मोठ्या प्रमाणात टळते.", "APEDA / NHRDF"},
+      {"जल व्यवस्थापन", "आच्छादन व स्वयंचलित ठिबक नियोजनामुळे पंप वीज खर्चात ३५% बचत",
+        "पिकाच्या गरजेनुसार पाणी दिल्यास मुळे सडत नाहीत आणि भूजल पातळी टिकून राहते.", "जल संधारण अभियान"}
+    };
+
+    String[][] poolHi = {
+      {"मंडी व MSP", "आज " + district + " और प्रमुख कृषि मंडियों में " + cropHi + " की आवक व भाव स्थिर",
+        dateLabel + " की सुबह की नीलामी में ग्रेड किए हुए व सूखे माल को 10–14% बेहतर भाव मिला।", "एगमार्कनेट डेस्क"},
+      {"सरकारी योजनाएँ", "पीएम-किसान व ड्रिप सिंचाई सब्सिडी आवेदन का आज का अपडेट (" + dateLabel + ")",
+        "सत्यापित 7/12 व आधार ई-केवाईसी वाले किसान सूक्ष्म सिंचाई पर 55–80% अनुदान का लाभ ले सकते हैं।", "कृषि विभाग"},
+      {"मौसम व छिड़काव", district + " में सुबह शांत हवा के बीच छिड़काव के लिए अनुकूल समय",
+        "कृषि मौसम सलाह के अनुसार फफूँदनाशी व नीम तेल का छिड़काव सुबह 9:30 से पहले करें।", "IMD एग्रोमेट"},
+      {"फसल सलाह", "ICAR द्वारा " + cropHi + " फसल के लिए पोषण व विभाजित नाइट्रोजन सलाह",
+        "मृदा स्वास्थ्य कार्ड के अनुसार NPK व जैविक खाद देने से जड़ अवशोषण क्षमता 22% बढ़ती है।", "ICAR KVK"},
+      {"फसल बीमा", "PMFBY बेमौसम बारिश व ओलावृष्टि नुकसान की 72 घंटे में सूचना अनिवार्य",
+        "नुकसान होने पर किसान बीमा सहायक में तुरंत खेत की फोटो के साथ दावा दर्ज करें।", "PMFBY डेस्क"},
+      {"कृषि तकनीक", "किसान ड्रोन नैनो-यूरिया छिड़काव और सोलर पंप क्लस्टर विस्तार",
+        "ग्रामीण एफपीओ के माध्यम से साझा ड्रोन छिड़काव व सौर पंप सब्सिडी उपलब्ध कराई जा रही है।", "एग्रीटेक इंडिया"},
+      {"मिट्टी व उर्वरक", "जैविक कार्बन व जीवाणु खाद के उपयोग में 18% की बढ़ोतरी",
+        "PSB + एजोटोबैक्टर व वर्मीकंपोस्ट के उपयोग से मिट्टी की उर्वरता और गुणवत्ता मजबूत होती है।", "मृदा स्वास्थ्य मिशन"},
+      {"भंडारण व निर्यात", cropHi + " व सब्जियों की शेल्फ-लाइफ बढ़ाने हेतु ग्रेडिंग व छाया सुखाई",
+        "मंडी भेजने से पहले सही ग्रेडिंग और हवादार भंडारण से फसल खराब होने का नुकसान घटता है।", "APEDA / NHRDF"},
+      {"स्मार्ट जल", "मल्चिंग व स्वचालित ड्रिप शेड्यूल से पंप बिजली खर्च में 35% बचत",
+        "फसल अवस्था के अनुसार सिंचाई से जड़ गलन रुकती है और भूजल स्तर सुरक्षित रहता है।", "जल मिशन"}
+    };
+
+    String[][] pool = switch (langClean) {
+      case "mr" -> poolMr;
+      case "hi" -> poolHi;
+      default -> poolEn;
+    };
+
     int offset = (int) Math.floorMod(today.toEpochDay(), pool.length);
     List<Map<String, Object>> list = new ArrayList<>();
     for (int i = 0; i < 6; i++) {
       String[] row = pool[(offset + i) % pool.length];
       Map<String, Object> item = new LinkedHashMap<>();
-      item.put("id", "daily-" + today + "-" + i);
+      item.put("id", "daily-" + today + "-" + langClean + "-" + i);
       item.put("category", row[0]);
       item.put("title", row[1]);
       item.put("summary", row[2]);

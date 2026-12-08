@@ -481,17 +481,17 @@ export default function FarmerCommunityPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">
               <Users className="h-3 w-3" />
-              Community Channels &amp; Direct Chat
+              {pickL10n({ en: "Community Channels & Direct Chat", hi: "समुदाय चैनल व सीधी चैट", mr: "समुदाय चॅनेल्स व थेट चॅट" }, lang)}
             </Badge>
             {isAdmin && (
               <Badge variant="default">
                 <ShieldCheck className="h-3 w-3" />
-                Admin Moderation Mode
+                {pickL10n({ en: "Admin Moderation Mode", hi: "एडमिन नियंत्रण", mr: "अॅडमिन नियंत्रण" }, lang)}
               </Badge>
             )}
           </div>
           <h1 className="mt-1 text-xl font-extrabold text-[#0D2414] dark:text-white">
-            ShetiSutra Community Hub
+            {pickL10n({ en: "ShetiSutra Community Hub", hi: "शेतीसूत्र किसान समुदाय", mr: "शेतीसूत्र शेतकरी समुदाय" }, lang)}
           </h1>
         </div>
 
@@ -501,29 +501,42 @@ export default function FarmerCommunityPage() {
               <DialogTrigger asChild>
                 <Button size="sm">
                   <Plus className="h-3.5 w-3.5" />
-                  New Community
+                  {pickL10n({ en: "New Community", hi: "नया समुदाय", mr: "नवीन समुदाय" }, lang)}
                 </Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Create a New Community Channel</DialogTitle>
+                  <DialogTitle>
+                    {pickL10n({ en: "Create a New Community Channel", hi: "नया समुदाय चैनल बनाएँ", mr: "नवीन समुदाय तयार करा" }, lang)}
+                  </DialogTitle>
                   <DialogDescription>
-                    Farmers and Admins can start dedicated crop, district, or topic channels.
+                    {pickL10n(
+                      {
+                        en: "Farmers and Admins can start dedicated crop, district, or topic channels.",
+                        hi: "किसान और एडमिन फसल, जिला या विषय के आधार पर समुदाय बना सकते हैं।",
+                        mr: "शेतकरी व अॅडमिन पीक, जिल्हा किंवा विषयानुसार नवीन समुदाय सुरू करू शकतात.",
+                      },
+                      lang
+                    )}
                   </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleCreateChannel} className="mt-3 space-y-3">
                   <div>
-                    <label className="mb-1 block text-xs font-bold">Community Name *</label>
+                    <label className="mb-1 block text-xs font-bold">
+                      {pickL10n({ en: "Community Name *", hi: "समुदाय का नाम *", mr: "समुदायाचे नाव *" }, lang)}
+                    </label>
                     <input
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
-                      placeholder="e.g. Nashik Grape Growers"
+                      placeholder={pickL10n({ en: "e.g. Nashik Grape Growers", hi: "जैसे: नासिक अंगूर किसान", mr: "उदा. नाशिक द्राक्ष उत्पादक" }, lang)}
                       required
                       className="input text-xs"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-bold">Category</label>
+                    <label className="mb-1 block text-xs font-bold">
+                      {pickL10n({ en: "Category", hi: "श्रेणी", mr: "प्रकार" }, lang)}
+                    </label>
                     <select
                       value={newCategory}
                       onChange={(e) => setNewCategory(e.target.value)}
@@ -535,11 +548,13 @@ export default function FarmerCommunityPage() {
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-bold">Topic Description</label>
+                    <label className="mb-1 block text-xs font-bold">
+                      {pickL10n({ en: "Topic Description", hi: "विषय विवरण", mr: "समुदाय माहिती" }, lang)}
+                    </label>
                     <input
                       value={newDesc}
                       onChange={(e) => setNewDesc(e.target.value)}
-                      placeholder="Short note on what farmers can share here..."
+                      placeholder={pickL10n({ en: "Short note on what farmers can share here...", hi: "यहाँ किसान क्या साझा करें...", mr: "येथे शेतकरी काय चर्चा करतील..." }, lang)}
                       className="input text-xs"
                     />
                   </div>
@@ -550,15 +565,17 @@ export default function FarmerCommunityPage() {
                         checked={newPinned}
                         onChange={(e) => setNewPinned(e.target.checked)}
                       />
-                      Pin this community to the top of the channel list
+                      {pickL10n({ en: "Pin this community to the top of the channel list", hi: "इस समुदाय को सबसे ऊपर पिन करें", mr: "हा समुदाय यादीत सर्वात वर पिन करा" }, lang)}
                     </label>
                   )}
                   <div className="flex justify-end gap-2 pt-2">
                     <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
-                      Cancel
+                      {pickL10n({ en: "Cancel", hi: "रद्द करें", mr: "रद्द करा" }, lang)}
                     </Button>
                     <Button type="submit" disabled={creatingCh || !newName.trim()}>
-                      {creatingCh ? "Creating..." : "Create Community"}
+                      {creatingCh
+                        ? pickL10n({ en: "Creating...", hi: "बन रहा है...", mr: "तयार होत आहे..." }, lang)
+                        : pickL10n({ en: "Create Community", hi: "समुदाय बनाएँ", mr: "समुदाय तयार करा" }, lang)}
                     </Button>
                   </div>
                 </form>
@@ -566,12 +583,12 @@ export default function FarmerCommunityPage() {
             </Dialog>
           ) : (
             <Link href="/login" className="btn-lime min-h-0 px-4 py-2 text-xs">
-              Sign In to Chat &amp; Create Community
+              {pickL10n({ en: "Sign In to Chat & Create Community", hi: "चैट व समुदाय बनाने हेतु लॉगिन करें", mr: "चॅट व नवीन समुदायासाठी लॉगिन करा" }, lang)}
             </Link>
           )}
           {isAdmin && (
             <Link href="/admin?tab=communities" className="btn-secondary min-h-0 px-3 py-1.5 text-xs">
-              Admin Community Manager
+              {pickL10n({ en: "Admin Community Manager", hi: "एडमिन समुदाय प्रबंधन", mr: "अॅडमिन समुदाय व्यवस्थापन" }, lang)}
             </Link>
           )}
         </div>
@@ -594,7 +611,7 @@ export default function FarmerCommunityPage() {
         {/* Left Server Rail: Channels (Down-Arrow Dropdown) + Direct Messages */}
         <aside className="flex flex-col border-b border-[#c8ded0] bg-[#f4f9f5] p-3 lg:col-span-3 lg:border-b-0 lg:border-r dark:border-[#164028] dark:bg-[#080F0A]">
           <div className="mb-2 flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
-            <span># Communities ({channels.length})</span>
+            <span># {pickL10n({ en: "Communities", hi: "समुदाय", mr: "समुदाय" }, lang)} ({channels.length})</span>
             {isSignedIn && (
               <button
                 type="button"
@@ -602,7 +619,7 @@ export default function FarmerCommunityPage() {
                 className="inline-flex items-center gap-0.5 rounded bg-[#143B25] px-1.5 py-0.5 text-[10px] font-bold text-[#A5F02F] hover:bg-[#19C765] hover:text-black"
                 title="Create new community"
               >
-                <Plus className="h-3 w-3" /> Add
+                <Plus className="h-3 w-3" /> {pickL10n({ en: "Add", hi: "जोड़ें", mr: "जोडा" }, lang)}
               </button>
             )}
           </div>
@@ -676,16 +693,16 @@ export default function FarmerCommunityPage() {
 
           <div className="mt-3 border-t border-[#c8ded0] pt-3 dark:border-[#164028]">
             <div className="mb-2 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[#789582]">
-              <span>@ Direct Messages</span>
+              <span>@ {pickL10n({ en: "Direct Messages", hi: "सीधा संदेश (DM)", mr: "थेट संदेश (DM)" }, lang)}</span>
               <span className="rounded bg-[#143B25] px-1.5 py-0.5 text-[9px] text-[#A5F02F]">
-                {members.length} Farmers
+                {members.length} {pickL10n({ en: "Farmers", hi: "किसान", mr: "शेतकरी" }, lang)}
               </span>
             </div>
 
             <input
               value={memberSearch}
               onChange={(e) => setMemberSearch(e.target.value)}
-              placeholder="Find farmer to DM..."
+              placeholder={pickL10n({ en: "Find farmer to DM...", hi: "किसान खोजें...", mr: "शेतकरी शोधा..." }, lang)}
               className="mb-2 w-full rounded-sm border border-[#c8ded0] bg-white px-2.5 py-1.5 text-[11px] text-[#0D2414] outline-none focus:border-[#19C765] dark:border-[#164028] dark:bg-black dark:text-white"
             />
 
@@ -1083,7 +1100,7 @@ export default function FarmerCommunityPage() {
               className="btn-lime h-9 min-h-0 px-4 text-xs"
             >
               <Send className="h-3.5 w-3.5" />
-              {sending ? "..." : "Send"}
+              {sending ? "..." : pickL10n({ en: "Send", hi: "भेजें", mr: "पाठवा" }, lang)}
             </button>
           </form>
         </div>
