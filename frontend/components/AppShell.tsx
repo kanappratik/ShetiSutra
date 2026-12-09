@@ -616,9 +616,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="text-center text-[11px] sm:text-right">
-            <span className="font-semibold text-[#0D2414] dark:text-[#C4D6CA]">
-              © {new Date().getFullYear()} ShetiSutra™ &amp; kanappratik™.
-            </span>{" "}
+           
             <span>
               {pickL10n(
                 {
